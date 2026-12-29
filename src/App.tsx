@@ -596,7 +596,6 @@ export default function App() {
           qty,
         };
       }
-      // Recipe item: batch first, then raw ingredients
       const batchUsed = Math.min(m.batch_stock || 0, qty);
       const rawUsed = qty - batchUsed;
       if (batchUsed > 0) {
@@ -2068,49 +2067,6 @@ export default function App() {
     [state, toast]
   );
 
-  // Sidebar quick action: Import (JSON restore for Owner)
-  const handleImportData = useCallback(
-    async (file: File, context: 'catalog' | 'settings') => {
-      if (mode !== 'owner') {
-        toast('Impor data hanya tersedia di Mode Owner.');
-        return;
-      }
-      try {
-        const text = await file.text();
-        const lower = file.name.toLowerCase();
-
-        if (lower.endsWith('.json')) {
-          const parsed = JSON.parse(text);
-          const candidate = parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed;
-          if (!candidate || !candidate.settings || !Array.isArray(candidate.items)) {
-            toast('Format JSON backup tidak valid.');
-            return;
-          }
-          const ok = window.confirm(
-            `Restore backup "${file.name}"? Data lokal saat ini akan diganti.`
-          );
-          if (!ok) return;
-
-          const normalized = normalizeLoadedState(candidate as AppState);
-          await saveAppState(normalized);
-          setState(normalized);
-          toast('Backup JSON berhasil dipulihkan.');
-          return;
-        }
-
-        if (lower.endsWith('.csv') && context === 'catalog') {
-          toast('File CSV terbaca. Gunakan format JSON backup atau input katalog dari halaman Barang/Jasa.');
-          return;
-        }
-
-        toast('Format file belum didukung. Gunakan .json atau .csv.');
-      } catch {
-        toast('Gagal membaca file impor. Pastikan file tidak rusak.');
-      }
-    },
-    [mode, toast]
-  );
-
   const handleClearDemoCodes = () => {
     setState((prev) => ({
       ...prev,
@@ -2265,10 +2221,6 @@ export default function App() {
   };
 
   const displayRoute: SidebarRoute = isPreviewLocked ? 'pos' : activeRoute;
-  const canEditStock =
-    mode === 'owner' ||
-    (sessionStaff?.allowedRoutes?.includes('mgmt_stock') ?? false) ||
-    (activeStaff?.allowedRoutes?.includes('mgmt_stock') ?? false);
 
   return (
     <div className="min-h-screen bg-app text-[#141715] flex relative">
@@ -2307,12 +2259,6 @@ export default function App() {
           onRefreshData={handleRefreshData}
           isRefreshing={isRefreshing}
           onExportData={handleExportData}
-          onImportData={handleImportData}
-          canImportData={mode === 'owner'}
-          canEditStock={canEditStock}
-          onEditStock={() => {
-            handleNavigate('mgmt_stock');
-          }}
         />
       </div>
 
@@ -2668,3 +2614,6 @@ export default function App() {
     </div>
   );
 }
+```[cite: 7]
+
+Kalau `App.tsx` sudah lolos build, kirimkan `ManagementViews.tsx` untuk kita pasang impor CSV + download template di dalam `Barang / Jasa` dan `Stok Bahan`.
