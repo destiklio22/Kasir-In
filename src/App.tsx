@@ -27,7 +27,11 @@ import type {
 } from './lib/types';
 import { createInitialState, normalizeLoadedState } from './lib/seed';
 import { clearOfflineQueue, getOfflineQueue, loadAppState, saveAppState } from './lib/db';
-import { flushOfflineQueue, queueTenantMutation } from './lib/firebase';
+import {
+  flushOfflineQueue,
+  queueTenantMutation,
+  subscribeBrandCollection,
+} from './lib/firebase';
 import { DEMO_STAFF_CREDENTIALS, updateOwnerPin } from './lib/security';
 import {
   buildOrderNumber,
@@ -237,6 +241,49 @@ export default function App() {
     const q = await getOfflineQueue();
     setPendingSyncCount(q.filter((e) => !e.synced).length);
   }, []);
+
+  // Sinkronisasi 2 arah: tarik perubahan items dari Firestore ke APK & Web
+  useEffect(() => {
+    if (!hydrated) return;
+    const brandSlug = state.settings.tenantId || 'irama-kopi-7f9a2c';
+
+    const unsubItems = subscribeBrandCollection<MenuItem>(
+      brandSlug,
+      'items',
+      (remoteItems) => {
+        if (!remoteItems.length) return;
+        setState((prev) => {
+          const remoteMap = new Map(remoteItems.map((r) => [r.id, r]));
+          const merged: MenuItem[] = [];
+
+          for (const local of prev.items) {
+            const remote = remoteMap.get(local.id);
+            if (!remote) {
+              merged.push(local);
+              continue;
+            }
+            const localTime = Date.parse(local.updatedAt || '') || 0;
+            const remoteTime = Date.parse(remote.updatedAt || '') || 0;
+            merged.push(remoteTime >= localTime ? { ...local, ...remote } : local);
+            remoteMap.delete(local.id);
+          }
+
+          for (const added of remoteMap.values()) {
+            merged.unshift(added);
+          }
+
+          return { ...prev, items: merged };
+        });
+      },
+      (err) => {
+        console.error('[Firestore items listener error]', err);
+      }
+    );
+
+    return () => {
+      unsubItems();
+    };
+  }, [hydrated, state.settings.tenantId]);
 
   // Auto-flush offline queue when device comes back online or every 20s
   useEffect(() => {
