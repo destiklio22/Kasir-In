@@ -1,14 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Download,
   Edit3,
   FlaskConical,
   Layers,
+  Minus,
   PackagePlus,
   Plus,
   Search,
+  SlidersHorizontal,
   Tag,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import type {
@@ -34,6 +38,7 @@ import {
   calculateRecommendedPrice,
   classifyAnyMenuItem,
   classifyStock,
+  defaultChannelPricing,
   formatRupiah,
   formatThousandsInput,
   getChannelPrice,
@@ -54,6 +59,21 @@ import {
 import { MenuPhotoField } from './MenuPhotoField';
 import { MenuThumbnail } from './MenuThumbnail';
 
+export type AdjustStockMode = 'add' | 'subtract' | 'set';
+
+export interface AdjustIngredientPayload {
+  id: string;
+  mode: AdjustStockMode;
+  deltaQty: number;
+  nextStock: number;
+  name: string;
+  sku: string;
+  unit: string;
+  min_stock: number;
+  avg_cost_per_unit: number;
+  reason: string;
+}
+
 export interface ManagementHandlers {
   onOpenPriceEditor: (itemId: string) => void;
   onAddIngredient: (payload: {
@@ -63,6 +83,7 @@ export interface ManagementHandlers {
     min_stock: number;
     avg_cost_per_unit: number;
   }) => void;
+  onAdjustIngredient?: (payload: AdjustIngredientPayload) => void;
   onRestockIngredient: (
     ingredientId: string,
     addQty: number,
@@ -137,6 +158,10 @@ export interface ManagementHandlers {
       note: string;
     }[]
   ) => void;
+  onImportCsvRows?: (
+    kind: 'items' | 'ingredients',
+    rows: Record<string, string>[]
+  ) => { imported: number; updated: number; skipped: number; message?: string };
 }
 
 interface ManagementViewsProps {
@@ -158,6 +183,109 @@ const channelBadgeText = (item: MenuItem, ch: 'grabfood' | 'gofood' | 'shopeefoo
   const rule = item.channel_pricing?.[ch];
   if (!rule) return '+0%';
   return rule.mode === 'manual' ? 'Manual' : `+${rule.markupPct}%`;
+};
+
+function parseSimpleCsv(text: string): Record<string, string>[] {
+  const lines = text
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return [];
+
+  const splitRow = (line: string) => {
+    const out: string[] = [];
+    let cur = '';
+    let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        quoted = !quoted;
+      } else if (ch === ',' && !quoted) {
+        out.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur.trim());
+    return out;
+  };
+
+  const headers = splitRow(lines[0]).map((h) => h.toLowerCase());
+  return lines.slice(1).map((line) => {
+    const cols = splitRow(line);
+    const row: Record<string, string> = {};
+    headers.forEach((h, idx) => {
+      row[h] = cols[idx] ?? '';
+    });
+    return row;
+  });
+}
+
+function downloadCsvTemplate(kind: 'items' | 'ingredients') {
+  const csv =
+    kind === 'items'
+      ? [
+          'sku,name,category,station,unit,sell_price,stock,min_stock,avg_cost_per_unit,barcode',
+          'BRG-101,Air Mineral 600ml,air,bar,pcs,5000,24,6,3000,',
+          'BRG-102,Keripik Singkong,snack,kitchen,pcs,12000,15,5,7000,',
+        ].join('\n')
+      : [
+          'sku,name,unit,stock,min_stock,avg_cost_per_unit',
+          'BHN-201,Gula Pasir,g,5000,1000,16',
+          'BHN-202,Cup 14oz + Lid,pcs,200,50,750',
+        ].join('\n');
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download =
+    kind === 'items' ? 'template_barang_jasa.csv' : 'template_stok_bahan.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+const CsvImportToolbar: React.FC<{
+  kind: 'items' | 'ingredients';
+  onImportFile: (file: File) => void;
+}> = ({ kind, onImportFile }) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  return (
+    <div className="inline-flex items-center gap-1.5">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".csv,text/csv"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onImportFile(f);
+          e.target.value = '';
+        }}
+      />
+      <button
+        type="button"
+        onClick={() => downloadCsvTemplate(kind)}
+        className="min-h-[40px] px-3 rounded-xl border border-[#D4D8D1] bg-white text-[#141715] text-[12px] font-semibold flex items-center gap-1.5 hover:bg-[#F6F7F5]"
+      >
+        <Download className="w-3.5 h-3.5" />
+        <span>Template CSV</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => fileInputRef.current?.click()}
+        className="min-h-[40px] px-3 rounded-xl border border-[#1B4332]/30 bg-[#F0FDF4] text-[#1B4332] text-[12px] font-semibold flex items-center gap-1.5 hover:bg-[#DCFCE7]"
+      >
+        <Upload className="w-3.5 h-3.5" />
+        <span>Impor CSV</span>
+      </button>
+    </div>
+  );
 };
 
 export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, handlers }) => {
@@ -186,13 +314,24 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   const [catName, setCatName] = useState('');
   const [catSlug, setCatSlug] = useState('');
 
-  // Ingredient Add & Restock modal
+  // Ingredient Add, Adjust (+ / - / Set), & Restock modal
   const [ingModalOpen, setIngModalOpen] = useState(false);
   const [ingName, setIngName] = useState('');
   const [ingUnit, setIngUnit] = useState('g');
   const [ingStock, setIngStock] = useState('');
   const [ingMinStock, setIngMinStock] = useState('');
   const [ingCost, setIngCost] = useState('');
+
+  const [adjustTarget, setAdjustTarget] = useState<Ingredient | null>(null);
+  const [adjustMode, setAdjustMode] = useState<AdjustStockMode>('add');
+  const [adjustAmount, setAdjustAmount] = useState('');
+  const [adjustName, setAdjustName] = useState('');
+  const [adjustSku, setAdjustSku] = useState('');
+  const [adjustUnit, setAdjustUnit] = useState('');
+  const [adjustMinStock, setAdjustMinStock] = useState('');
+  const [adjustCost, setAdjustCost] = useState('');
+  const [adjustReason, setAdjustReason] = useState('');
+  const [adjustError, setAdjustError] = useState('');
 
   const [restockTarget, setRestockTarget] = useState<{
     type: 'ingredient' | 'finished';
@@ -231,7 +370,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   const [recDrinkMod, setRecDrinkMod] = useState(true);
   const [recLines, setRecLines] = useState<{ ingredientId: string; qty: string }[]>([]);
   const [recImageUrl, setRecImageUrl] = useState('');
-
   const [produceTarget, setProduceTarget] = useState<MenuItem | null>(null);
   const [produceQty, setProduceQty] = useState('');
   const [produceNote, setProduceNote] = useState('');
@@ -269,7 +407,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   // Opname inputs state: key `${type}:${id}` -> string
   const [opnameValues, setOpnameValues] = useState<Record<string, string>>({});
   const [opnameNote, setOpnameNote] = useState('');
-
   const [confirmDelete, setConfirmDelete] = useState<{
     kind: 'item' | 'ingredient' | 'category' | 'promo';
     id: string;
@@ -282,8 +419,76 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     window.setTimeout(() => setToast(''), 2600);
   };
 
-  const q = search.trim().toLowerCase();
+  const handleImportCsvFile = async (kind: 'items' | 'ingredients', file: File) => {
+    const text = await file.text();
+    const rows = parseSimpleCsv(text);
+    if (rows.length === 0) {
+      flash('File CSV kosong atau tidak memiliki baris data.');
+      return;
+    }
 
+    if (handlers.onImportCsvRows) {
+      const res = handlers.onImportCsvRows(kind, rows);
+      flash(
+        res.message ||
+          `Impor ${kind === 'items' ? 'Barang/Jasa' : 'Stok Bahan'}: ${res.imported} baru, ${res.updated} update, ${res.skipped} dilewati.`
+      );
+      return;
+    }
+
+    // Fallback lokal jika handler khusus belum dipasang di App.tsx
+    if (kind === 'ingredients') {
+      let count = 0;
+      rows.forEach((r) => {
+        const name = (r.name || r.nama || '').trim();
+        if (!name) return;
+        handlers.onAddIngredient({
+          name,
+          unit: (r.unit || r.satuan || 'g').trim(),
+          stock: Math.max(0, Number(r.stock || r.stok || 0) || 0),
+          min_stock: Math.max(0, Number(r.min_stock || r.min || 0) || 0),
+          avg_cost_per_unit: Math.max(0, Number(r.avg_cost_per_unit || r.hpp || 0) || 0),
+        });
+        count += 1;
+      });
+      flash(`Impor ${count} bahan baku selesai.`);
+    } else {
+      let count = 0;
+      rows.forEach((r) => {
+        const name = (r.name || r.nama || '').trim();
+        if (!name) return;
+        handlers.onSaveFinishedItem({
+          name,
+          sku: (r.sku || `IMP-${Date.now().toString().slice(-4)}`).trim(),
+          barcode: (r.barcode || '').trim(),
+          category: (r.category || r.kategori || state.categories[0]?.slug || 'air').trim(),
+          station: r.station === 'kitchen' ? 'kitchen' : 'bar',
+          unit: (r.unit || r.satuan || 'pcs').trim(),
+          sell_price: Math.max(0, Number(r.sell_price || r.harga || 0) || 0),
+          stock: Math.max(0, Number(r.stock || r.stok || 0) || 0),
+          min_stock: Math.max(0, Number(r.min_stock || r.min || 0) || 0),
+          avg_cost_per_unit: Math.max(0, Number(r.avg_cost_per_unit || r.hpp || 0) || 0),
+        });
+        count += 1;
+      });
+      flash(`Impor ${count} barang jadi selesai.`);
+    }
+  };
+
+  const openAdjustIngredientModal = (ing: Ingredient, mode: AdjustStockMode = 'add') => {
+    setAdjustTarget(ing);
+    setAdjustMode(mode);
+    setAdjustAmount(mode === 'set' ? String(ing.stock) : '');
+    setAdjustName(ing.name);
+    setAdjustSku(ing.sku || '');
+    setAdjustUnit(ing.unit);
+    setAdjustMinStock(String(ing.min_stock));
+    setAdjustCost(String(ing.avg_cost_per_unit));
+    setAdjustReason('');
+    setAdjustError('');
+  };
+
+  const q = search.trim().toLowerCase();
   const sortedAllItems = useMemo(() => {
     const list = q
       ? state.items.filter(
@@ -309,12 +514,10 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     () => sortedAllItems.filter((i) => i.stock_type === 'recipe'),
     [sortedAllItems]
   );
-
   const bundleItems = useMemo(
     () => sortedAllItems.filter((i) => i.stock_type === 'bundle'),
     [sortedAllItems]
   );
-
   const nonBundleItems = useMemo(
     () => state.items.filter((i) => i.stock_type !== 'bundle'),
     [state.items]
@@ -434,17 +637,16 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     setPromoModalOpen(true);
   };
 
-  // Live HPP preview for Recipe modal
   const recPreviewHpp = recLines.reduce((sum, l) => {
     const ing = state.ingredients.find((i) => i.id === l.ingredientId);
     return sum + (ing ? ing.avg_cost_per_unit * parseNumericInput(l.qty) : 0);
   }, 0);
 
-  // Live preview for Bundle modal
   const bndNormalTotal = bndLines.reduce((sum, l) => {
     const child = state.items.find((i) => i.id === l.itemId);
     return sum + (child ? child.sell_price * parseNumericInput(l.qty) : 0);
   }, 0);
+
   const bndHppTotal = bndLines.reduce((sum, l) => {
     const child = state.items.find((i) => i.id === l.itemId);
     if (!child) return sum;
@@ -467,7 +669,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     </div>
   );
 
-  // Warning helper for promo below HPP
   const getPromoWarnings = (p: {
     discountPct: number;
     targetItemId: string;
@@ -510,6 +711,10 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
+              <CsvImportToolbar
+                kind="items"
+                onImportFile={(file) => void handleImportCsvFile('items', file)}
+              />
               <button
                 type="button"
                 onClick={() => openFinishedModal()}
@@ -536,9 +741,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               </button>
             </div>
           </div>
-
           {renderSearchBar('Cari nama barang, SKU, atau kategori...')}
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse min-w-[780px]">
@@ -566,7 +769,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                           : 'Bundling';
                     const marginPct =
                       item.sell_price > 0 ? ((item.sell_price - hpp) / item.sell_price) * 100 : 0;
-
                     return (
                       <tr key={item.id} className={`${rowMeta.rowClass} transition-colors`}>
                         <td className="py-3 px-4">
@@ -728,7 +930,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               <span>Tambah Kategori</span>
             </button>
           </div>
-
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {state.categories.map((cat) => {
               const count = state.items.filter((i) => i.category === cat.slug).length;
@@ -785,31 +986,35 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
             <div>
               <h1 className="text-[20px] font-bold text-[#141715]">Stok Bahan Baku</h1>
               <p className="text-[13px] text-[#565E59]">
-                Merah kritis/habis di atas, kuning menipis di tengah, hijau aman di bawah. Moving average dihitung otomatis saat restok.
+                Merah kritis/habis di atas, kuning menipis di tengah, hijau aman di bawah. Edit koreksi mendukung tambah (+), kurangi (-), dan set stok.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setIngName('');
-                setIngUnit('g');
-                setIngStock('');
-                setIngMinStock('');
-                setIngCost('');
-                setIngModalOpen(true);
-              }}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-[13px] font-semibold flex items-center gap-1.5"
-            >
-              <PackagePlus className="w-4 h-4" />
-              <span>Tambah Bahan</span>
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <CsvImportToolbar
+                kind="ingredients"
+                onImportFile={(file) => void handleImportCsvFile('ingredients', file)}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setIngName('');
+                  setIngUnit('g');
+                  setIngStock('');
+                  setIngMinStock('');
+                  setIngCost('');
+                  setIngModalOpen(true);
+                }}
+                className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-[13px] font-semibold flex items-center gap-1.5"
+              >
+                <PackagePlus className="w-4 h-4" />
+                <span>Tambah Bahan</span>
+              </button>
+            </div>
           </div>
-
           {renderSearchBar('Cari nama atau SKU bahan baku...')}
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[680px]">
+              <table className="w-full text-left border-collapse min-w-[700px]">
                 <thead>
                   <tr className="border-b border-[#E4E6E2] bg-[#FAFBFA] text-[11px] font-bold uppercase tracking-wider text-[#565E59]">
                     <th className="py-3 px-4">Bahan Baku</th>
@@ -888,6 +1093,15 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                             </button>
                             <button
                               type="button"
+                              title="Edit & Koreksi Stok (+ / - / Set)"
+                              aria-label={`Edit stok ${ing.name}`}
+                              onClick={() => openAdjustIngredientModal(ing, 'add')}
+                              className="w-8 h-8 rounded-lg bg-white border border-[#D4D8D1] flex items-center justify-center text-[#141715] hover:bg-[#F6F7F5]"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => {
                                 setMinStockTarget({
                                   type: 'ingredient',
@@ -951,7 +1165,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               </p>
             </div>
           </div>
-
           <div className="flex flex-wrap items-center gap-2.5">
             <input
               type="text"
@@ -997,7 +1210,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               Simpan Opname
             </button>
           </div>
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse min-w-[640px]">
@@ -1132,9 +1344,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               <span>Menu Racikan</span>
             </button>
           </div>
-
           {renderSearchBar('Cari menu racikan...')}
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse min-w-[760px]">
@@ -1161,7 +1371,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                       })
                       .filter(Boolean)
                       .join(', ');
-
                     return (
                       <tr key={item.id} className={meta.rowClass}>
                         <td className="py-3 px-4 max-w-xs">
@@ -1283,7 +1492,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               <span>Bundling Menu</span>
             </button>
           </div>
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse min-w-[720px]">
@@ -1407,7 +1615,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               <span>Tambah Promo</span>
             </button>
           </div>
-
           <div className="space-y-3">
             {state.promos.map((promo) => {
               const targetLabel =
@@ -1415,7 +1622,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   ? 'Semua Menu'
                   : state.items.find((i) => i.id === promo.targetItemId)?.name || 'Item dihapus';
               const warnings = getPromoWarnings(promo);
-
               return (
                 <div
                   key={promo.id}
@@ -1494,6 +1700,278 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
       )}
 
       {/* ================ MODALS ================ */}
+
+      {/* Ingredient Edit & Adjust Stock Modal (+ / - / Set) */}
+      {adjustTarget && (() => {
+        const amt = Math.max(0, Number(adjustAmount) || 0);
+        const minVal = Math.max(0, Number(adjustMinStock) || 0);
+        const costVal = Math.max(0, Number(adjustCost) || 0);
+        const unitLabel = adjustUnit.trim() || adjustTarget.unit;
+
+        let nextStock = adjustTarget.stock;
+        let willClampZero = false;
+        if (adjustMode === 'add') {
+          nextStock = adjustTarget.stock + amt;
+        } else if (adjustMode === 'subtract') {
+          const rawNext = adjustTarget.stock - amt;
+          nextStock = Math.max(0, rawNext);
+          willClampZero = rawNext < 0;
+        } else {
+          nextStock = amt;
+        }
+        const deltaQty = nextStock - adjustTarget.stock;
+
+        return (
+          <div className="fixed inset-0 z-[75] bg-black/45 flex items-center justify-center p-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!adjustName.trim()) {
+                  setAdjustError('Nama bahan baku wajib diisi.');
+                  return;
+                }
+                if (adjustMode !== 'set' && amt <= 0) {
+                  setAdjustError(
+                    adjustMode === 'add'
+                      ? 'Jumlah penambahan stok harus lebih dari 0.'
+                      : 'Jumlah pengurangan stok harus lebih dari 0.'
+                  );
+                  return;
+                }
+                if (!adjustReason.trim()) {
+                  setAdjustError('Alasan / catatan koreksi wajib diisi agar tidak lupa saat audit.');
+                  return;
+                }
+
+                const payload: AdjustIngredientPayload = {
+                  id: adjustTarget.id,
+                  mode: adjustMode,
+                  deltaQty,
+                  nextStock,
+                  name: adjustName.trim(),
+                  sku: adjustSku.trim() || adjustTarget.sku,
+                  unit: unitLabel,
+                  min_stock: minVal,
+                  avg_cost_per_unit: costVal,
+                  reason: adjustReason.trim(),
+                };
+
+                if (handlers.onAdjustIngredient) {
+                  handlers.onAdjustIngredient(payload);
+                } else {
+                  if (deltaQty > 0) {
+                    handlers.onRestockIngredient(
+                      adjustTarget.id,
+                      deltaQty,
+                      costVal,
+                      `[${adjustMode.toUpperCase()}] ${payload.reason}`,
+                      'latest'
+                    );
+                  }
+                  handlers.onUpdateIngredientMinStock(adjustTarget.id, minVal);
+                }
+
+                setAdjustTarget(null);
+                flash('Koreksi stok bahan baku tersimpan.');
+              }}
+              className="bg-white w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-[#E4E6E2] p-5 space-y-3.5 text-[13px]"
+            >
+              <div className="flex items-center justify-between border-b border-[#E4E6E2] pb-3">
+                <div>
+                  <h3 className="font-bold text-[16px] text-[#141715]">
+                    Edit & Koreksi Stok · {adjustTarget.name}
+                  </h3>
+                  <p className="text-[12px] text-[#565E59] tabular-nums">
+                    Stok saat ini: <strong>{adjustTarget.stock} {adjustTarget.unit}</strong>
+                  </p>
+                </div>
+                <button type="button" onClick={() => setAdjustTarget(null)}>
+                  <X className="w-4 h-4 text-[#565E59]" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdjustMode('add');
+                    setAdjustAmount('');
+                    setAdjustError('');
+                  }}
+                  className={`h-10 rounded-xl text-[12px] font-semibold flex items-center justify-center gap-1.5 border ${
+                    adjustMode === 'add'
+                      ? 'bg-[#1B4332] text-white border-[#1B4332]'
+                      : 'bg-[#F6F7F5] text-[#141715] border-[#E4E6E2]'
+                  }`}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah (+)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdjustMode('subtract');
+                    setAdjustAmount('');
+                    setAdjustError('');
+                  }}
+                  className={`h-10 rounded-xl text-[12px] font-semibold flex items-center justify-center gap-1.5 border ${
+                    adjustMode === 'subtract'
+                      ? 'bg-[#991B1B] text-white border-[#991B1B]'
+                      : 'bg-[#F6F7F5] text-[#141715] border-[#E4E6E2]'
+                  }`}
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                  <span>Kurangi (-)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdjustMode('set');
+                    setAdjustAmount(String(adjustTarget.stock));
+                    setAdjustError('');
+                  }}
+                  className={`h-10 rounded-xl text-[12px] font-semibold flex items-center justify-center gap-1.5 border ${
+                    adjustMode === 'set'
+                      ? 'bg-[#141715] text-white border-[#141715]'
+                      : 'bg-[#F6F7F5] text-[#141715] border-[#E4E6E2]'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Set Stok</span>
+                </button>
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">
+                  {adjustMode === 'add'
+                    ? `Jumlah Tambahan (${unitLabel})`
+                    : adjustMode === 'subtract'
+                      ? `Jumlah Pengurangan (${unitLabel})`
+                      : `Stok Baru (${unitLabel})`}
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={adjustAmount}
+                  onChange={(e) => {
+                    setAdjustAmount(e.target.value);
+                    setAdjustError('');
+                  }}
+                  placeholder="0"
+                  className="w-full h-11 px-3 rounded-xl border border-[#D4D8D1] font-bold tabular-nums"
+                />
+              </div>
+
+              <div className="rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] p-3 flex items-center justify-between tabular-nums text-[12px]">
+                <div>
+                  <div className="text-[#565E59]">Perubahan</div>
+                  <div className="font-bold text-[#141715]">
+                    {deltaQty >= 0 ? `+${deltaQty}` : deltaQty} {unitLabel}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[#565E59]">Estimasi Stok Akhir</div>
+                  <div className="font-bold text-[#1B4332]">
+                    {nextStock} {unitLabel}
+                  </div>
+                </div>
+              </div>
+
+              {willClampZero && (
+                <div className="rounded-xl bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 text-[12px] text-[#991B1B] flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Jumlah kurang melebihi stok tersedia; stok akan dibatasi ke 0.</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-semibold mb-1">Nama Bahan</label>
+                  <input
+                    value={adjustName}
+                    onChange={(e) => setAdjustName(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">SKU / Kode</label>
+                  <input
+                    value={adjustSku}
+                    onChange={(e) => setAdjustSku(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Satuan Dasar</label>
+                  <input
+                    value={adjustUnit}
+                    onChange={(e) => setAdjustUnit(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Min. Stok</label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={adjustMinStock}
+                    onChange={(e) => setAdjustMinStock(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold mb-1">
+                    HPP / Satuan ({formatRupiah(costVal)})
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={adjustCost}
+                    onChange={(e) => setAdjustCost(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">Alasan / Catatan Koreksi (wajib)</label>
+                <input
+                  value={adjustReason}
+                  onChange={(e) => {
+                    setAdjustReason(e.target.value);
+                    setAdjustError('');
+                  }}
+                  placeholder="Contoh: Salah input opname, tumpah saat racik, koreksi stok awal"
+                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+                />
+              </div>
+
+              {adjustError && (
+                <div className="text-[12px] font-semibold text-[#991B1B]">{adjustError}</div>
+              )}
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setAdjustTarget(null)}
+                  className="flex-1 min-h-[40px] rounded-xl border border-[#D4D8D1] font-semibold"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 min-h-[40px] rounded-xl bg-[#1B4332] text-white font-bold"
+                >
+                  Simpan Koreksi
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
 
       {/* Add/Edit Finished Item Modal */}
       {itemModalOpen && (
@@ -1617,9 +2095,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block font-semibold mb-1">
-                    Harga Offline (Rp)
-                  </label>
+                  <label className="block font-semibold mb-1">Harga Offline (Rp)</label>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -1651,7 +2127,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   )}
                 </div>
               </div>
-              {/* Opsi Pajak Item (tanpa mengubah HPP) */}
               <div className="p-3 rounded-xl border border-[#E4E6E2] bg-[#FAFBFA] space-y-2">
                 <div className="flex items-center justify-between text-[12px]">
                   <span className="font-semibold">Opsi Pajak (tidak ubah HPP)</span>
@@ -1896,7 +2371,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
         </div>
       )}
 
-      {/* Restok Modal (Harga Lama read-only + Harga Baru + Satuan g/ml + Konversi + Metode HPP) */}
+      {/* Restok Modal */}
       {restockTarget && (() => {
         const activeUnit = restockUnit || restockTarget.unit;
         const convFactor = parseNumericInput(restockConv) || getDefaultConversionFactor(activeUnit, restockTarget.unit);
@@ -1914,7 +2389,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
         });
         const showConversion =
           activeUnit.toLowerCase() !== restockTarget.unit.toLowerCase() || convFactor !== 1;
-
         return (
           <div className="fixed inset-0 z-[70] bg-black/45 flex items-center justify-center p-4">
             <form
@@ -1952,7 +2426,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 Stok saat ini: <strong>{restockTarget.oldQty} {restockTarget.unit}</strong> · HPP aktif:{' '}
                 <strong>{formatRupiah(restockTarget.oldAvgCost)}/{restockTarget.unit}</strong>
               </div>
-
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block font-semibold mb-1">Harga Lama (Rp/{restockTarget.unit})</label>
@@ -1976,7 +2449,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   />
                 </div>
               </div>
-
               <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block font-semibold mb-1">Jumlah</label>
@@ -2021,7 +2493,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   </select>
                 </div>
               </div>
-
               {showConversion && (
                 <div className="p-2.5 rounded-xl bg-[#FAFBFA] border border-[#E4E6E2] flex items-center justify-between gap-2 text-[12px]">
                   <span className="text-[#565E59]">
@@ -2040,7 +2511,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   </div>
                 </div>
               )}
-
               <div className="p-3.5 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] tabular-nums space-y-1.5">
                 <div className="flex justify-between">
                   <span className="text-[#565E59]">Total Harga Otomatis</span>
@@ -2084,7 +2554,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   </span>
                 </div>
               </div>
-
               <div>
                 <label className="block font-semibold mb-1">Catatan / Riwayat (opsional)</label>
                 <input
@@ -2277,7 +2746,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   <span className="text-[12px] font-medium">Opsi Es/Gula/Ukuran</span>
                 </label>
               </div>
-
               <div className="pt-2 border-t border-[#E4E6E2]">
                 <div className="flex items-center justify-between mb-2">
                   <span className="font-bold">Komposisi Bahan Baku</span>
@@ -2341,7 +2809,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   })}
                 </div>
               </div>
-
               <div className="p-3 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] tabular-nums flex items-center justify-between">
                 <span className="text-[#565E59]">Estimasi HPP Resep</span>
                 <span className="font-bold text-[#1B4332]">{formatRupiah(recPreviewHpp)}</span>
@@ -2525,7 +2992,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   </select>
                 </div>
               </div>
-
               <div className="pt-2 border-t border-[#E4E6E2]">
                 <div className="flex items-center justify-between mb-2">
                   <span className="font-bold">Isi Paket (Barang Jadi / Racikan)</span>
@@ -2584,7 +3050,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   ))}
                 </div>
               </div>
-
               <div className="flex rounded-xl border border-[#E4E6E2] p-0.5 bg-[#F6F7F5]">
                 <button
                   type="button"
@@ -2607,7 +3072,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   Diskon % dari Normal
                 </button>
               </div>
-
               {bndMode === 'fixed' ? (
                 <div>
                   <label className="block font-semibold mb-1">Harga Paket (Rp)</label>
@@ -2633,7 +3097,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   />
                 </div>
               )}
-
               <div className="p-3 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] tabular-nums space-y-1 text-[12px]">
                 <div className="flex justify-between">
                   <span className="text-[#565E59]">Total Harga Eceran Normal</span>
