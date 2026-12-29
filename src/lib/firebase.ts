@@ -15,6 +15,7 @@ import { enqueueOfflineOp, getOfflineQueue, markQueueSynced } from './db';
 import type { OfflineQueueEntry, UserMode } from './types';
 
 export const DEFAULT_BRAND_SLUG = 'irama-kopi';
+export const ORDERS_ONLY_COLLECTIONS = new Set<string>(['transactions']);
 
 export const firebaseConfig = {
   apiKey:
@@ -117,7 +118,12 @@ export async function queueTenantMutation(params: {
 
   await enqueueOfflineOp(entry);
 
-  if (isFirebaseConfigured && (typeof navigator === 'undefined' || navigator.onLine)) {
+  // Khusus pesanan (transactions): langsung coba sync saat online
+  if (
+    ORDERS_ONLY_COLLECTIONS.has(params.collection) &&
+    isFirebaseConfigured &&
+    (typeof navigator === 'undefined' || navigator.onLine)
+  ) {
     await flushOfflineQueue();
   }
 
@@ -137,7 +143,6 @@ async function writeEntryToFirestore(db: Firestore, entry: OfflineQueueEntry): P
   const colRef = collection(db, 'brands', brandSlug, entry.collection);
   const docRef = entry.docId ? doc(colRef, entry.docId) : doc(colRef);
 
-  // Pastikan dokumen induk /brands/{brandSlug} ada agar navigasi Console jelas
   await setDoc(
     doc(db, 'brands', brandSlug),
     {
@@ -172,23 +177,25 @@ async function writeEntryToFirestore(db: Firestore, entry: OfflineQueueEntry): P
 
 export async function flushOfflineQueue(): Promise<SyncResult> {
   const queue = await getOfflineQueue();
-  const pending = queue.filter((q) => !q.synced);
+  const pendingOrders = queue.filter(
+    (q) => !q.synced && ORDERS_ONLY_COLLECTIONS.has(q.collection)
+  );
 
-  if (pending.length === 0) {
+  if (pendingOrders.length === 0) {
     return {
       syncedCount: 0,
       pendingCount: 0,
       mode: isFirebaseConfigured ? 'firestore' : 'stub-local',
-      message: 'Semua data sudah tersinkron.',
+      message: 'Semua pesanan sudah tersinkron.',
     };
   }
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return {
       syncedCount: 0,
-      pendingCount: pending.length,
+      pendingCount: pendingOrders.length,
       mode: isFirebaseConfigured ? 'firestore' : 'stub-local',
-      message: `Sedang offline. ${pending.length} mutasi tetap aman di antrean IndexedDB.`,
+      message: `Sedang offline. ${pendingOrders.length} pesanan aman di antrean IndexedDB.`,
     };
   }
 
@@ -196,9 +203,9 @@ export async function flushOfflineQueue(): Promise<SyncResult> {
   if (!db) {
     return {
       syncedCount: 0,
-      pendingCount: pending.length,
+      pendingCount: pendingOrders.length,
       mode: 'stub-local',
-      message: 'Firebase belum siap; mutasi tetap disimpan di antrean lokal.',
+      message: 'Firebase belum siap; pesanan tetap disimpan di antrean lokal.',
     };
   }
 
@@ -206,7 +213,7 @@ export async function flushOfflineQueue(): Promise<SyncResult> {
   let failedCount = 0;
   let lastError = '';
 
-  for (const item of pending) {
+  for (const item of pendingOrders) {
     try {
       await writeEntryToFirestore(db, item);
       syncedIds.push(item.id);
@@ -228,8 +235,8 @@ export async function flushOfflineQueue(): Promise<SyncResult> {
     lastError: lastError || undefined,
     message:
       failedCount === 0
-        ? `${syncedIds.length} mutasi berhasil dikirim ke Firestore.`
-        : `${syncedIds.length} mutasi terkirim, ${failedCount} masih tertunda (${lastError || 'cek rules/slug'}).`,
+        ? `${syncedIds.length} pesanan berhasil dikirim ke Firestore.`
+        : `${syncedIds.length} pesanan terkirim, ${failedCount} masih tertunda (${lastError || 'cek rules/slug'}).`,
   };
 }
 
