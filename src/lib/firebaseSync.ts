@@ -8,13 +8,24 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { AdjustIngredientPayload } from '../components/ManagementViews';
-import type { AppState, CategoryRecord, Ingredient, MenuItem, PromoRecord } from './types';
+import { ROOT_COLLECTION } from './firebase';
+import type {
+  AppState,
+  CategoryRecord,
+  FinanceEntry,
+  Ingredient,
+  MenuItem,
+  PromoRecord,
+  SupplierPurchase,
+} from './types';
 
 export interface SyncCollectionsPayload {
   items: MenuItem[];
   ingredients: Ingredient[];
   categories: CategoryRecord[];
   promos: PromoRecord[];
+  supplierPurchases: SupplierPurchase[];
+  financeEntries: FinanceEntry[];
 }
 
 export function subscribeOutletData(
@@ -23,7 +34,7 @@ export function subscribeOutletData(
   onUpdate: (partial: Partial<SyncCollectionsPayload>) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
-  const base = ['tenants', outletId] as const;
+  const base = [ROOT_COLLECTION, outletId] as const;
 
   const unsubItems = onSnapshot(
     collection(db, ...base, 'items'),
@@ -65,11 +76,37 @@ export function subscribeOutletData(
     onError
   );
 
+  const unsubPurchases = onSnapshot(
+    collection(db, ...base, 'supplierPurchases'),
+    (snap) => {
+      onUpdate({
+        supplierPurchases: snap.docs.map(
+          (d) => ({ id: d.id, ...d.data() }) as SupplierPurchase
+        ),
+      });
+    },
+    onError
+  );
+
+  const unsubFinance = onSnapshot(
+    collection(db, ...base, 'financeEntries'),
+    (snap) => {
+      onUpdate({
+        financeEntries: snap.docs.map(
+          (d) => ({ id: d.id, ...d.data() }) as FinanceEntry
+        ),
+      });
+    },
+    onError
+  );
+
   return () => {
     unsubItems();
     unsubIngredients();
     unsubCategories();
     unsubPromos();
+    unsubPurchases();
+    unsubFinance();
   };
 }
 
@@ -79,9 +116,9 @@ export async function adjustIngredientAtomic(
   payload: AdjustIngredientPayload,
   actor = 'Owner'
 ): Promise<void> {
-  const ingRef = doc(db, 'tenants', outletId, 'ingredients', payload.id);
-  const moveRef = doc(collection(db, 'tenants', outletId, 'stock_movements'));
-  const auditRef = doc(collection(db, 'tenants', outletId, 'audit_logs'));
+  const ingRef = doc(db, ROOT_COLLECTION, outletId, 'ingredients', payload.id);
+  const moveRef = doc(collection(db, ROOT_COLLECTION, outletId, 'stock_movements'));
+  const auditRef = doc(collection(db, ROOT_COLLECTION, outletId, 'audit_logs'));
 
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ingRef);
@@ -156,10 +193,12 @@ export async function importCsvBatchToFirestore(
 
       if (kind === 'ingredients') {
         const match = existingState.ingredients.find(
-          (x) => (sku && x.sku.toLowerCase() === sku.toLowerCase()) || x.name.toLowerCase() === name.toLowerCase()
+          (x) =>
+            (sku && x.sku.toLowerCase() === sku.toLowerCase()) ||
+            x.name.toLowerCase() === name.toLowerCase()
         );
         const id = match?.id || `ing_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const ref = doc(db, 'tenants', outletId, 'ingredients', id);
+        const ref = doc(db, ROOT_COLLECTION, outletId, 'ingredients', id);
         batch.set(
           ref,
           {
@@ -181,18 +220,29 @@ export async function importCsvBatchToFirestore(
         else imported += 1;
       } else {
         const match = existingState.items.find(
-          (x) => (sku && x.sku.toLowerCase() === sku.toLowerCase()) || x.name.toLowerCase() === name.toLowerCase()
+          (x) =>
+            (sku && x.sku.toLowerCase() === sku.toLowerCase()) ||
+            x.name.toLowerCase() === name.toLowerCase()
         );
         const id = match?.id || `itm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const ref = doc(db, 'tenants', outletId, 'items', id);
+        const ref = doc(db, ROOT_COLLECTION, outletId, 'items', id);
         batch.set(
           ref,
           {
             sku: sku || match?.sku || `BRG-${id.slice(-4).toUpperCase()}`,
             barcode: (r.barcode || match?.barcode || '').trim(),
             name,
-            category: (r.category || r.kategori || match?.category || existingState.categories[0]?.slug || 'air').trim(),
-            station: r.station === 'kitchen' || r.station === 'bar' ? r.station : match?.station || 'bar',
+            category: (
+              r.category ||
+              r.kategori ||
+              match?.category ||
+              existingState.categories[0]?.slug ||
+              'air'
+            ).trim(),
+            station:
+              r.station === 'kitchen' || r.station === 'bar'
+                ? r.station
+                : match?.station || 'bar',
             unit: (r.unit || r.satuan || match?.unit || 'pcs').trim(),
             stock_type: match?.stock_type || 'finished',
             sell_price: Math.max(0, Number(r.sell_price || r.harga ?? match?.sell_price ?? 0) || 0),
