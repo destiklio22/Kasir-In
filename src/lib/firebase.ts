@@ -15,7 +15,15 @@ import { enqueueOfflineOp, getOfflineQueue, markQueueSynced } from './db';
 import type { OfflineQueueEntry, UserMode } from './types';
 
 export const DEFAULT_BRAND_SLUG = 'irama-kopi';
-export const ORDERS_ONLY_COLLECTIONS = new Set<string>(['transactions']);
+export const ROOT_COLLECTION = 'brands'; // Samakan dengan 'tenants' jika Console/reader memakai tenants/
+export const IMMEDIATE_SYNC_COLLECTIONS = new Set<string>([
+  'transactions',
+  'items',
+  'ingredients',
+  'pricing_changes',
+  'stock_movements',
+  'stock_opnames',
+]);
 
 export const firebaseConfig = {
   apiKey:
@@ -83,7 +91,7 @@ function stripUndefined(value: unknown): unknown {
 }
 
 export function tenantCollectionPath(brandSlug: string, collectionName: string): string {
-  return `brands/${normalizeBrandSlug(brandSlug)}/${collectionName}`;
+  return `${ROOT_COLLECTION}/${normalizeBrandSlug(brandSlug)}/${collectionName}`;
 }
 
 export function assertRolePermission(role: UserMode, collectionName: string): void {
@@ -118,13 +126,16 @@ export async function queueTenantMutation(params: {
 
   await enqueueOfflineOp(entry);
 
-  // Khusus pesanan (transactions): langsung coba sync saat online
   if (
-    ORDERS_ONLY_COLLECTIONS.has(params.collection) &&
+    IMMEDIATE_SYNC_COLLECTIONS.has(params.collection) &&
     isFirebaseConfigured &&
     (typeof navigator === 'undefined' || navigator.onLine)
   ) {
-    await flushOfflineQueue();
+    try {
+      await flushOfflineQueue();
+    } catch {
+      // Tetap aman di antrean IndexedDB untuk flush berikutnya
+    }
   }
 
   return entry;
@@ -140,11 +151,12 @@ export interface SyncResult {
 
 async function writeEntryToFirestore(db: Firestore, entry: OfflineQueueEntry): Promise<void> {
   const brandSlug = normalizeBrandSlug(entry.tenantId);
-  const colRef = collection(db, 'brands', brandSlug, entry.collection);
+  const tenantDocRef = doc(db, ROOT_COLLECTION, brandSlug);
+  const colRef = collection(db, ROOT_COLLECTION, brandSlug, entry.collection);
   const docRef = entry.docId ? doc(colRef, entry.docId) : doc(colRef);
 
   await setDoc(
-    doc(db, 'brands', brandSlug),
+    tenantDocRef,
     {
       slug: brandSlug,
       updatedAt: serverTimestamp(),
@@ -177,25 +189,23 @@ async function writeEntryToFirestore(db: Firestore, entry: OfflineQueueEntry): P
 
 export async function flushOfflineQueue(): Promise<SyncResult> {
   const queue = await getOfflineQueue();
-  const pendingOrders = queue.filter(
-    (q) => !q.synced && ORDERS_ONLY_COLLECTIONS.has(q.collection)
-  );
+  const pendingEntries = queue.filter((q) => !q.synced);
 
-  if (pendingOrders.length === 0) {
+  if (pendingEntries.length === 0) {
     return {
       syncedCount: 0,
       pendingCount: 0,
       mode: isFirebaseConfigured ? 'firestore' : 'stub-local',
-      message: 'Semua pesanan sudah tersinkron.',
+      message: 'Semua antrean sudah tersinkron.',
     };
   }
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return {
       syncedCount: 0,
-      pendingCount: pendingOrders.length,
+      pendingCount: pendingEntries.length,
       mode: isFirebaseConfigured ? 'firestore' : 'stub-local',
-      message: `Sedang offline. ${pendingOrders.length} pesanan aman di antrean IndexedDB.`,
+      message: `Sedang offline. ${pendingEntries.length} data aman di antrean IndexedDB.`,
     };
   }
 
@@ -203,9 +213,9 @@ export async function flushOfflineQueue(): Promise<SyncResult> {
   if (!db) {
     return {
       syncedCount: 0,
-      pendingCount: pendingOrders.length,
+      pendingCount: pendingEntries.length,
       mode: 'stub-local',
-      message: 'Firebase belum siap; pesanan tetap disimpan di antrean lokal.',
+      message: 'Firebase belum siap; data tetap disimpan di antrean lokal.',
     };
   }
 
@@ -213,7 +223,7 @@ export async function flushOfflineQueue(): Promise<SyncResult> {
   let failedCount = 0;
   let lastError = '';
 
-  for (const item of pendingOrders) {
+  for (const item of pendingEntries) {
     try {
       await writeEntryToFirestore(db, item);
       syncedIds.push(item.id);
@@ -228,15 +238,17 @@ export async function flushOfflineQueue(): Promise<SyncResult> {
     await markQueueSynced(syncedIds);
   }
 
+  const remaining = (await getOfflineQueue()).filter((q) => !q.synced).length;
+
   return {
     syncedCount: syncedIds.length,
-    pendingCount: failedCount,
+    pendingCount: remaining,
     mode: 'firestore',
     lastError: lastError || undefined,
     message:
       failedCount === 0
-        ? `${syncedIds.length} pesanan berhasil dikirim ke Firestore.`
-        : `${syncedIds.length} pesanan terkirim, ${failedCount} masih tertunda (${lastError || 'cek rules/slug'}).`,
+        ? `${syncedIds.length} data berhasil dikirim ke Firestore.`
+        : `${syncedIds.length} data terkirim, ${failedCount} masih tertunda (${lastError || 'cek rules/slug'}).`,
   };
 }
 
@@ -246,7 +258,9 @@ export async function fetchBrandCollection<T = Record<string, unknown>>(
 ): Promise<T[]> {
   const db = getDb();
   if (!db) return [];
-  const snap = await getDocs(collection(db, 'brands', normalizeBrandSlug(brandSlug), collectionName));
+  const snap = await getDocs(
+    collection(db, ROOT_COLLECTION, normalizeBrandSlug(brandSlug), collectionName)
+  );
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
 }
 
@@ -258,7 +272,7 @@ export function subscribeBrandCollection<T = Record<string, unknown>>(
 ): Unsubscribe {
   const db = getDb();
   if (!db) return () => {};
-  const colRef = collection(db, 'brands', normalizeBrandSlug(brandSlug), collectionName);
+  const colRef = collection(db, ROOT_COLLECTION, normalizeBrandSlug(brandSlug), collectionName);
   return onSnapshot(
     colRef,
     (snap) => {
