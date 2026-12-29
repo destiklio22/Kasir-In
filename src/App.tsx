@@ -159,7 +159,6 @@ export default function App() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [autoLockSecondsLeft, setAutoLockSecondsLeft] = useState<number | null>(null);
-
   const lastActivityRef = useRef<number>(Date.now());
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
@@ -210,7 +209,6 @@ export default function App() {
   }, [state.staff, sessionStaffId]);
 
   const isPreviewLocked = !sessionStaff && mode !== 'owner';
-
   const switchTargetStaff = useMemo(
     () =>
       switchTargetStaffId
@@ -244,7 +242,6 @@ export default function App() {
   useEffect(() => {
     if (!hydrated) return;
     let cancelled = false;
-
     const tryAutoFlush = async () => {
       if (cancelled || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
       try {
@@ -257,7 +254,6 @@ export default function App() {
         // Biarkan tetap di antrean untuk percobaan berikutnya
       }
     };
-
     const onOnline = () => {
       void tryAutoFlush();
     };
@@ -265,7 +261,6 @@ export default function App() {
     const timer = window.setInterval(() => {
       void tryAutoFlush();
     }, 20_000);
-
     return () => {
       cancelled = true;
       window.removeEventListener('online', onOnline);
@@ -585,7 +580,6 @@ export default function App() {
     const nextIngredients = state.ingredients.map((i) => ({ ...i }));
     const nextItems = state.items.map((i) => ({ ...i }));
     const newStockLogs: StockLogEntry[] = [];
-
     const pushLog = (
       targetType: StockLogEntry['targetType'],
       targetId: string,
@@ -610,7 +604,6 @@ export default function App() {
         createdAt: nowIso,
       });
     };
-
     const deductChild = (
       itemId: string,
       qty: number,
@@ -795,7 +788,6 @@ export default function App() {
       stockLogs: [...newStockLogs, ...prev.stockLogs].slice(0, 500),
       orderSequence: prev.orderSequence + 1,
     }));
-
     void queueTenantMutation({
       tenantId: state.settings.tenantId,
       collection: 'transactions',
@@ -804,7 +796,6 @@ export default function App() {
       docId: tx.id,
       payload: tx,
     }).then(() => refreshQueueCount());
-
     setCart([]);
     setDiscount(0);
     setTableLabel('');
@@ -824,7 +815,6 @@ export default function App() {
           const nextItems = prev.items.map((i) => ({ ...i }));
           const nextIngredients = prev.ingredients.map((i) => ({ ...i }));
           const logs: StockLogEntry[] = [];
-
           const restoreChild = (
             itemId: string,
             stockType: 'finished' | 'recipe',
@@ -894,7 +884,6 @@ export default function App() {
               }
             }
           };
-
           tx.items.forEach((ti) => {
             if (ti.stock_type === 'bundle' && ti.bundle_deductions?.length) {
               ti.bundle_deductions.forEach((bd) => {
@@ -918,7 +907,6 @@ export default function App() {
               );
             }
           });
-
           return {
             ...prev,
             items: nextItems,
@@ -965,6 +953,7 @@ export default function App() {
           }
         : i
     );
+    const updatedDoc = updatedItems.find((i) => i.id === itemId);
     setState((prev) => ({
       ...prev,
       items: updatedItems,
@@ -978,11 +967,25 @@ export default function App() {
     setCart((prev) => recomputeCart(prev, channel, updatedItems, state.promos));
     void queueTenantMutation({
       tenantId: state.settings.tenantId,
+      collection: 'items',
+      operation: 'update',
+      role: 'owner',
+      docId: itemId,
+      payload: (updatedDoc || {
+        id: itemId,
+        sell_price: offlinePrice,
+        channel_pricing: channelPricing,
+        taxMode,
+        updatedAt: nowIso,
+      }) as unknown as Record<string, unknown>,
+    }).then(() => refreshQueueCount());
+    void queueTenantMutation({
+      tenantId: state.settings.tenantId,
       collection: 'pricing_changes',
       operation: 'update',
       role: 'owner',
       docId: itemId,
-      payload: { offlinePrice, channelPricing, taxMode },
+      payload: { offlinePrice, channelPricing, taxMode, updatedAt: nowIso },
     }).then(() => refreshQueueCount());
     toast(`Harga "${target.name}" diperbarui di semua channel.`);
     return { ok: true };
@@ -1277,7 +1280,6 @@ export default function App() {
   // Management handlers bundle
   const mgmtHandlers = {
     onOpenPriceEditor: (itemId: string) => setPriceEditorItemId(itemId),
-
     onAddIngredient: (p: {
       name: string;
       unit: string;
@@ -1306,12 +1308,9 @@ export default function App() {
         payload: newIng,
       }).then(() => refreshQueueCount());
     },
-
     onAdjustIngredient: (payload: AdjustIngredientPayload) => {
       const nowIso = new Date().toISOString();
       const actor = mode === 'owner' ? 'Owner' : activeShift?.cashierName || state.settings.cashierName;
-
-      // 1. Update state lokal + catat stockLogs & auditLogs
       setState((prev) => {
         const nextIngredients = prev.ingredients.map((ing) =>
           ing.id === payload.id
@@ -1327,7 +1326,6 @@ export default function App() {
               }
             : ing
         );
-
         const moveLog: StockLogEntry = {
           id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           targetType: 'ingredient',
@@ -1342,7 +1340,6 @@ export default function App() {
           actor,
           createdAt: nowIso,
         };
-
         return {
           ...prev,
           ingredients: nextIngredients,
@@ -1355,8 +1352,6 @@ export default function App() {
           ),
         };
       });
-
-      // 2. Masukkan ke offline queue / sync Firebase
       void queueTenantMutation({
         tenantId: state.settings.tenantId,
         collection: 'ingredients',
@@ -1370,7 +1365,6 @@ export default function App() {
         },
       }).then(() => refreshQueueCount());
     },
-
     onRestockIngredient: (
       id: string,
       addQty: number,
@@ -1413,7 +1407,6 @@ export default function App() {
         },
       }).then(() => refreshQueueCount());
     },
-
     onUpdateIngredientMinStock: (id: string, minStock: number) => {
       setState((prev) => ({
         ...prev,
@@ -1423,7 +1416,6 @@ export default function App() {
         auditLogs: appendAudit(prev, 'update_min_stock', 'Owner', `Ubah min_stock bahan (${minStock}).`),
       }));
     },
-
     onDeleteIngredient: (id: string) => {
       setState((prev) => {
         const target = prev.ingredients.find((i) => i.id === id);
@@ -1439,7 +1431,6 @@ export default function App() {
         };
       });
     },
-
     onSaveFinishedItem: (p: {
       id?: string;
       name: string;
@@ -1456,8 +1447,17 @@ export default function App() {
       imageUrl?: string;
     }) => {
       const nowIso = new Date().toISOString();
+      const docId = p.id || `item_${Date.now()}`;
+      const isUpdate = Boolean(p.id);
+      let syncPayload: Record<string, unknown> = { ...p, updatedAt: nowIso };
+
       setState((prev) => {
         if (p.id) {
+          const existing = prev.items.find((it) => it.id === p.id);
+          const merged: MenuItem | undefined = existing
+            ? { ...existing, ...p, updatedAt: nowIso }
+            : undefined;
+          if (merged) syncPayload = merged as unknown as Record<string, unknown>;
           return {
             ...prev,
             items: prev.items.map((it) =>
@@ -1467,7 +1467,7 @@ export default function App() {
           };
         }
         const created: MenuItem = {
-          id: `item_${Date.now()}`,
+          id: docId,
           sku: p.sku,
           barcode: p.barcode,
           name: p.name,
@@ -1486,14 +1486,23 @@ export default function App() {
           unit: p.unit,
           updatedAt: nowIso,
         };
+        syncPayload = created as unknown as Record<string, unknown>;
         return {
           ...prev,
           items: [created, ...prev.items],
           auditLogs: appendAudit(prev, 'create_item', 'Owner', `Tambah barang jadi "${p.name}".`),
         };
       });
-    },
 
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'items',
+        operation: isUpdate ? 'update' : 'create',
+        role: mode,
+        docId,
+        payload: syncPayload,
+      }).then(() => refreshQueueCount());
+    },
     onRestockFinishedItem: (
       id: string,
       addQty: number,
@@ -1503,6 +1512,7 @@ export default function App() {
       inputUnit?: string,
       conversionFactor?: number
     ) => {
+      const nowIso = new Date().toISOString();
       setState((prev) =>
         applyStockPurchase(prev, {
           source: 'restock',
@@ -1517,8 +1527,25 @@ export default function App() {
           actor: 'Owner',
         })
       );
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'stock_movements',
+        operation: 'create',
+        role: mode,
+        docId: `restock_item_${Date.now()}_${id}`,
+        payload: {
+          targetType: 'finished',
+          targetId: id,
+          addQty,
+          unitCost,
+          note,
+          costMethod,
+          inputUnit,
+          conversionFactor,
+          createdAt: nowIso,
+        },
+      }).then(() => refreshQueueCount());
     },
-
     onUpdateItemMinStock: (id: string, minStock: number) => {
       setState((prev) => ({
         ...prev,
@@ -1526,7 +1553,6 @@ export default function App() {
         auditLogs: appendAudit(prev, 'update_min_stock', 'Owner', `Ubah min_stock item (${minStock}).`),
       }));
     },
-
     onDeleteItem: (id: string) => {
       setState((prev) => {
         const target = prev.items.find((i) => i.id === id);
@@ -1541,8 +1567,15 @@ export default function App() {
           ),
         };
       });
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'items',
+        operation: 'delete',
+        role: mode,
+        docId: id,
+        payload: { id, deletedAt: new Date().toISOString() },
+      }).then(() => refreshQueueCount());
     },
-
     onSaveCategory: (p: { id?: string; name: string; slug: string }) => {
       setState((prev) => {
         if (p.id) {
@@ -1561,7 +1594,6 @@ export default function App() {
         };
       });
     },
-
     onDeleteCategory: (id: string) => {
       setState((prev) => ({
         ...prev,
@@ -1569,7 +1601,6 @@ export default function App() {
         auditLogs: appendAudit(prev, 'delete_category', 'Owner', `Hapus kategori ${id}.`),
       }));
     },
-
     onSaveRecipeItem: (p: {
       id?: string;
       name: string;
@@ -1582,8 +1613,17 @@ export default function App() {
       imageUrl?: string;
     }) => {
       const nowIso = new Date().toISOString();
+      const docId = p.id || `item_${Date.now()}`;
+      const isUpdate = Boolean(p.id);
+      let syncPayload: Record<string, unknown> = { ...p, updatedAt: nowIso };
+
       setState((prev) => {
         if (p.id) {
+          const existing = prev.items.find((it) => it.id === p.id);
+          const merged: MenuItem | undefined = existing
+            ? { ...existing, ...p, updatedAt: nowIso }
+            : undefined;
+          if (merged) syncPayload = merged as unknown as Record<string, unknown>;
           return {
             ...prev,
             items: prev.items.map((it) =>
@@ -1593,7 +1633,7 @@ export default function App() {
           };
         }
         const created: MenuItem = {
-          id: `item_${Date.now()}`,
+          id: docId,
           sku: `RCP-${String(prev.items.length + 1).padStart(2, '0')}`,
           barcode: '',
           name: p.name,
@@ -1612,14 +1652,23 @@ export default function App() {
           unit: p.unit,
           updatedAt: nowIso,
         };
+        syncPayload = created as unknown as Record<string, unknown>;
         return {
           ...prev,
           items: [created, ...prev.items],
           auditLogs: appendAudit(prev, 'create_recipe', 'Owner', `Buat menu racikan "${p.name}".`),
         };
       });
-    },
 
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'items',
+        operation: isUpdate ? 'update' : 'create',
+        role: mode,
+        docId,
+        payload: syncPayload,
+      }).then(() => refreshQueueCount());
+    },
     onProduceBatch: (itemId: string, qty: number, note?: string): { ok: boolean; error?: string } => {
       const item = state.items.find((i) => i.id === itemId && i.stock_type === 'recipe');
       if (!item) return { ok: false, error: 'Menu racikan tidak ditemukan.' };
@@ -1691,7 +1740,6 @@ export default function App() {
       });
       return { ok: true };
     },
-
     onSaveBundleItem: (p: {
       id?: string;
       name: string;
@@ -1704,6 +1752,8 @@ export default function App() {
       imageUrl?: string;
     }) => {
       const nowIso = new Date().toISOString();
+      const docId = p.id || `item_bnd_${Date.now()}`;
+      const isUpdate = Boolean(p.id);
       const normalTotal = p.bundle_items.reduce((sum, b) => {
         const child = state.items.find((i) => i.id === b.itemId);
         return sum + (child ? child.sell_price * b.qty : 0);
@@ -1712,6 +1762,19 @@ export default function App() {
         p.pricingMode === 'fixed'
           ? Math.round(p.fixedPrice)
           : Math.round(normalTotal * (1 - Math.min(95, p.discountPct) / 100));
+      let syncPayload: Record<string, unknown> = {
+        id: docId,
+        name: p.name,
+        category: p.category,
+        station: p.station,
+        sell_price: sellPrice,
+        bundle_items: p.bundle_items,
+        bundle_pricing_mode: p.pricingMode,
+        bundle_discount_pct: p.discountPct,
+        imageUrl: p.imageUrl,
+        updatedAt: nowIso,
+      };
+
       setState((prev) => {
         let updatedItems: MenuItem[];
         if (p.id) {
@@ -1731,9 +1794,11 @@ export default function App() {
                 }
               : it
           );
+          const merged = updatedItems.find((it) => it.id === p.id);
+          if (merged) syncPayload = merged as unknown as Record<string, unknown>;
         } else {
           const created: MenuItem = {
-            id: `item_bnd_${Date.now()}`,
+            id: docId,
             sku: `BND-${String(prev.items.length + 1).padStart(2, '0')}`,
             barcode: '',
             name: p.name,
@@ -1754,6 +1819,7 @@ export default function App() {
             unit: 'paket',
             updatedAt: nowIso,
           };
+          syncPayload = created as unknown as Record<string, unknown>;
           updatedItems = [created, ...prev.items];
         }
         return {
@@ -1767,8 +1833,16 @@ export default function App() {
           ),
         };
       });
-    },
 
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'items',
+        operation: isUpdate ? 'update' : 'create',
+        role: mode,
+        docId,
+        payload: syncPayload,
+      }).then(() => refreshQueueCount());
+    },
     onSavePromo: (p: Omit<AppState['promos'][number], 'id' | 'createdAt'> & { id?: string }) => {
       const nowIso = new Date().toISOString();
       setState((prev) => {
@@ -1788,7 +1862,6 @@ export default function App() {
         };
       });
     },
-
     onTogglePromo: (id: string) => {
       setState((prev) => {
         const nextPromos = prev.promos.map((pr) =>
@@ -1802,7 +1875,6 @@ export default function App() {
         };
       });
     },
-
     onDeletePromo: (id: string) => {
       setState((prev) => {
         const nextPromos = prev.promos.filter((pr) => pr.id !== id);
@@ -1814,7 +1886,6 @@ export default function App() {
         };
       });
     },
-
     onSubmitOpname: (
       entries: {
         targetType: 'ingredient' | 'finished';
@@ -1884,7 +1955,6 @@ export default function App() {
           ),
         };
       });
-
       void queueTenantMutation({
         tenantId: state.settings.tenantId,
         collection: 'stock_opnames',
@@ -2465,6 +2535,7 @@ export default function App() {
                 <option value="__logout__">Kunci / Keluar Sesi</option>
               )}
             </select>
+
             <button
               type="button"
               onClick={handleLockOrUnlockOwner}
