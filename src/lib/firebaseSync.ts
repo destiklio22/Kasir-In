@@ -1,272 +1,326 @@
+import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   collection,
+  deleteDoc,
   doc,
+  getDocs,
+  getFirestore,
   onSnapshot,
-  runTransaction,
   serverTimestamp,
-  writeBatch,
+  setDoc,
+  type Firestore,
   type Unsubscribe,
 } from 'firebase/firestore';
-import type { AdjustIngredientPayload } from '../components/ManagementViews';
-import { ROOT_COLLECTION } from './firebase';
-import type {
-  AppState,
-  CategoryRecord,
-  FinanceEntry,
-  Ingredient,
-  MenuItem,
-  PromoRecord,
-  SupplierPurchase,
-} from './types';
+import { enqueueOfflineOp, getOfflineQueue, markQueueSynced } from './db';
+import type { OfflineQueueEntry, UserMode } from './types';
 
-export interface SyncCollectionsPayload {
-  items: MenuItem[];
-  ingredients: Ingredient[];
-  categories: CategoryRecord[];
-  promos: PromoRecord[];
-  supplierPurchases: SupplierPurchase[];
-  financeEntries: FinanceEntry[];
+export const DEFAULT_BRAND_SLUG = 'irama-kopi-7f9a2c';
+export const ROOT_COLLECTION = 'brands';
+
+export const SYNCED_COLLECTIONS = [
+  'items',
+  'ingredients',
+  'transactions',
+  'shifts',
+  'categories',
+  'promos',
+  'supplierPurchases',
+  'financeEntries',
+  'staff',
+  'consignments',
+  'settings',
+  'pricing_changes',
+  'stock_movements',
+  'stock_opnames',
+] as const;
+
+export type SyncedCollectionName = (typeof SYNCED_COLLECTIONS)[number];
+
+export const IMMEDIATE_SYNC_COLLECTIONS = new Set<string>(SYNCED_COLLECTIONS);
+
+export const firebaseConfig = {
+  apiKey:
+    import.meta.env.VITE_FIREBASE_API_KEY ||
+    'AIzaSyBvhtURz5jubR_CZqhwCxLPeUcesntU9Rs',
+  authDomain:
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ||
+    'kasir-irama-kopi.firebaseapp.com',
+  projectId:
+    import.meta.env.VITE_FIREBASE_PROJECT_ID || 'kasir-irama-kopi',
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ||
+    'kasir-irama-kopi.firebasestorage.app',
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '862896064799',
+  appId:
+    import.meta.env.VITE_FIREBASE_APP_ID ||
+    '1:862896064799:web:df7dc24d3bf9a4ceca882a',
+  measurementId:
+    import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-ZZ42ZZ49CK',
+};
+
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey && firebaseConfig.projectId
+);
+
+let firestoreInstance: Firestore | null = null;
+
+function getDb(): Firestore | null {
+  if (!isFirebaseConfigured) return null;
+  if (!firestoreInstance) {
+    const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+    firestoreInstance = getFirestore(app);
+  }
+  return firestoreInstance;
 }
 
-export function subscribeOutletData(
-  db: Parameters<typeof collection>[0],
-  outletId: string,
-  onUpdate: (partial: Partial<SyncCollectionsPayload>) => void,
-  onError?: (err: unknown) => void
-): Unsubscribe {
-  const base = [ROOT_COLLECTION, outletId] as const;
+const OWNER_ONLY_COLLECTIONS = new Set([
+  'pricing_changes',
+  'recipes',
+  'min_stock_changes',
+  'void_actions',
+  'settings',
+]);
 
-  const unsubItems = onSnapshot(
-    collection(db, ...base, 'items'),
-    (snap) => {
-      onUpdate({
-        items: snap.docs.map((d) => ({ id: d.id, ...d.data() }) as MenuItem),
-      });
+function normalizeBrandSlug(slug?: string): string {
+  const cleaned = (slug || '').trim();
+  return cleaned || DEFAULT_BRAND_SLUG;
+}
+
+function stripUndefined(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(stripUndefined);
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+export function tenantCollectionPath(brandSlug: string, collectionName: string): string {
+  return `${ROOT_COLLECTION}/${normalizeBrandSlug(brandSlug)}/${collectionName}`;
+}
+
+export function assertRolePermission(role: UserMode, collectionName: string): void {
+  if (OWNER_ONLY_COLLECTIONS.has(collectionName) && role !== 'owner') {
+    throw new Error(`Akses ditolak: koleksi "${collectionName}" hanya untuk role Owner.`);
+  }
+}
+
+export async function queueTenantMutation(params: {
+  tenantId: string;
+  collection: string;
+  operation: 'create' | 'update' | 'delete';
+  role: UserMode;
+  docId: string;
+  payload: unknown;
+}): Promise<OfflineQueueEntry> {
+  assertRolePermission(params.role, params.collection);
+
+  const brandSlug = normalizeBrandSlug(params.tenantId);
+  const entry: OfflineQueueEntry = {
+    id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    tenantId: brandSlug,
+    collection: params.collection,
+    operation: params.operation,
+    role: params.role,
+    docId: params.docId,
+    payload: stripUndefined(params.payload),
+    createdAt: new Date().toISOString(),
+    synced: false,
+    retries: 0,
+  };
+
+  await enqueueOfflineOp(entry);
+
+  if (
+    IMMEDIATE_SYNC_COLLECTIONS.has(params.collection) &&
+    isFirebaseConfigured &&
+    (typeof navigator === 'undefined' || navigator.onLine)
+  ) {
+    try {
+      await flushOfflineQueue();
+    } catch {
+    }
+  }
+
+  return entry;
+}
+
+export interface SyncResult {
+  syncedCount: number;
+  pendingCount: number;
+  mode: 'stub-local' | 'firestore';
+  message: string;
+  lastError?: string;
+}
+
+async function writeEntryToFirestore(db: Firestore, entry: OfflineQueueEntry): Promise<void> {
+  const brandSlug = normalizeBrandSlug(entry.tenantId);
+  const tenantDocRef = doc(db, ROOT_COLLECTION, brandSlug);
+  const colRef = collection(db, ROOT_COLLECTION, brandSlug, entry.collection);
+  const docRef = entry.docId ? doc(colRef, entry.docId) : doc(colRef);
+
+  await setDoc(
+    tenantDocRef,
+    {
+      slug: brandSlug,
+      updatedAt: serverTimestamp(),
     },
-    onError
+    { merge: true }
   );
 
-  const unsubIngredients = onSnapshot(
-    collection(db, ...base, 'ingredients'),
-    (snap) => {
-      onUpdate({
-        ingredients: snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Ingredient),
-      });
-    },
-    onError
-  );
+  if (entry.operation === 'delete') {
+    await deleteDoc(docRef);
+    return;
+  }
 
-  const unsubCategories = onSnapshot(
-    collection(db, ...base, 'categories'),
-    (snap) => {
-      onUpdate({
-        categories: snap.docs.map((d) => ({ id: d.id, ...d.data() }) as CategoryRecord),
-      });
-    },
-    onError
-  );
+  const rawPayload =
+    entry.payload && typeof entry.payload === 'object'
+      ? (stripUndefined(entry.payload) as Record<string, unknown>)
+      : { value: entry.payload };
 
-  const unsubPromos = onSnapshot(
-    collection(db, ...base, 'promos'),
-    (snap) => {
-      onUpdate({
-        promos: snap.docs.map((d) => ({ id: d.id, ...d.data() }) as PromoRecord),
-      });
+  await setDoc(
+    docRef,
+    {
+      ...rawPayload,
+      id: docRef.id,
+      brandSlug,
+      role: entry.role,
+      updatedAt: serverTimestamp(),
     },
-    onError
+    { merge: true }
   );
+}
 
-  const unsubPurchases = onSnapshot(
-    collection(db, ...base, 'supplierPurchases'),
-    (snap) => {
-      onUpdate({
-        supplierPurchases: snap.docs.map(
-          (d) => ({ id: d.id, ...d.data() }) as SupplierPurchase
-        ),
-      });
-    },
-    onError
-  );
+export async function flushOfflineQueue(): Promise<SyncResult> {
+  const queue = await getOfflineQueue();
+  const pendingEntries = queue.filter((q) => !q.synced);
 
-  const unsubFinance = onSnapshot(
-    collection(db, ...base, 'financeEntries'),
-    (snap) => {
-      onUpdate({
-        financeEntries: snap.docs.map(
-          (d) => ({ id: d.id, ...d.data() }) as FinanceEntry
-        ),
-      });
-    },
-    onError
-  );
+  if (pendingEntries.length === 0) {
+    return {
+      syncedCount: 0,
+      pendingCount: 0,
+      mode: isFirebaseConfigured ? 'firestore' : 'stub-local',
+      message: 'Semua antrean sudah tersinkron.',
+    };
+  }
 
-  return () => {
-    unsubItems();
-    unsubIngredients();
-    unsubCategories();
-    unsubPromos();
-    unsubPurchases();
-    unsubFinance();
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return {
+      syncedCount: 0,
+      pendingCount: pendingEntries.length,
+      mode: isFirebaseConfigured ? 'firestore' : 'stub-local',
+      message: `Sedang offline. ${pendingEntries.length} data aman di antrean IndexedDB.`,
+    };
+  }
+
+  const db = getDb();
+  if (!db) {
+    return {
+      syncedCount: 0,
+      pendingCount: pendingEntries.length,
+      mode: 'stub-local',
+      message: 'Firebase belum siap; data tetap disimpan di antrean lokal.',
+    };
+  }
+
+  const syncedIds: string[] = [];
+  let failedCount = 0;
+  let lastError = '';
+
+  for (const item of pendingEntries) {
+    try {
+      await writeEntryToFirestore(db, item);
+      syncedIds.push(item.id);
+    } catch (err) {
+      failedCount += 1;
+      lastError = err instanceof Error ? err.message : String(err);
+      console.error('[Firestore Sync Error]', item.collection, item.docId, err);
+    }
+  }
+
+  if (syncedIds.length > 0) {
+    await markQueueSynced(syncedIds);
+  }
+
+  const remaining = (await getOfflineQueue()).filter((q) => !q.synced).length;
+
+  return {
+    syncedCount: syncedIds.length,
+    pendingCount: remaining,
+    mode: 'firestore',
+    lastError: lastError || undefined,
+    message:
+      failedCount === 0
+        ? `${syncedIds.length} data berhasil dikirim ke Firestore.`
+        : `${syncedIds.length} data terkirim, ${failedCount} masih tertunda (${lastError || 'cek rules/slug'}).`,
   };
 }
 
-export async function adjustIngredientAtomic(
-  db: Parameters<typeof doc>[0],
-  outletId: string,
-  payload: AdjustIngredientPayload,
-  actor = 'Owner'
-): Promise<void> {
-  const ingRef = doc(db, ROOT_COLLECTION, outletId, 'ingredients', payload.id);
-  const moveRef = doc(collection(db, ROOT_COLLECTION, outletId, 'stock_movements'));
-  const auditRef = doc(collection(db, ROOT_COLLECTION, outletId, 'audit_logs'));
-
-  await runTransaction(db, async (tx) => {
-    const snap = await tx.get(ingRef);
-    if (!snap.exists()) {
-      throw new Error(`Bahan baku ${payload.id} tidak ditemukan.`);
-    }
-
-    const current = snap.data() as Ingredient;
-    const prevStock = Number(current.stock) || 0;
-    const nextStock = Number(payload.nextStock);
-    const delta = nextStock - prevStock;
-
-    tx.update(ingRef, {
-      name: payload.name,
-      sku: payload.sku || current.sku || '',
-      unit: payload.unit,
-      stock: nextStock,
-      min_stock: payload.min_stock,
-      avg_cost_per_unit: payload.avg_cost_per_unit,
-      updatedAt: new Date().toISOString(),
-      serverUpdatedAt: serverTimestamp(),
-    });
-
-    tx.set(moveRef, {
-      targetType: 'ingredient',
-      targetId: payload.id,
-      targetName: payload.name,
-      unit: payload.unit,
-      mode: payload.mode,
-      direction: delta >= 0 ? 'in' : 'out',
-      reason: 'adjustment',
-      qtyChange: delta,
-      balanceAfter: nextStock,
-      note: `[${payload.mode.toUpperCase()}] ${payload.reason}`,
-      actor,
-      createdAt: new Date().toISOString(),
-      serverCreatedAt: serverTimestamp(),
-    });
-
-    tx.set(auditRef, {
-      action: 'update_item',
-      actor,
-      detail: `Koreksi stok "${payload.name}" (${delta >= 0 ? `+${delta}` : delta} ${payload.unit} -> ${nextStock} ${payload.unit}). Alasan: ${payload.reason}`,
-      createdAt: new Date().toISOString(),
-      serverCreatedAt: serverTimestamp(),
-    });
-  });
+export async function fetchBrandCollection<T = Record<string, unknown>>(
+  brandSlug: string,
+  collectionName: string
+): Promise<T[]> {
+  const db = getDb();
+  if (!db) return [];
+  const snap = await getDocs(
+    collection(db, ROOT_COLLECTION, normalizeBrandSlug(brandSlug), collectionName)
+  );
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
 }
 
-export async function importCsvBatchToFirestore(
-  db: Parameters<typeof doc>[0],
-  outletId: string,
-  kind: 'items' | 'ingredients',
-  rows: Record<string, string>[],
-  existingState: Pick<AppState, 'items' | 'ingredients' | 'categories'>
-): Promise<{ imported: number; updated: number; skipped: number }> {
-  const CHUNK_SIZE = 400;
-  let imported = 0;
-  let updated = 0;
-  let skipped = 0;
-
-  const normalizedRows = rows.filter((r) => (r.name || r.nama || '').trim().length > 0);
-  skipped += rows.length - normalizedRows.length;
-
-  for (let i = 0; i < normalizedRows.length; i += CHUNK_SIZE) {
-    const batch = writeBatch(db);
-    const slice = normalizedRows.slice(i, i + CHUNK_SIZE);
-
-    for (const r of slice) {
-      const name = (r.name || r.nama || '').trim();
-      const sku = (r.sku || '').trim();
-
-      if (kind === 'ingredients') {
-        const match = existingState.ingredients.find(
-          (x) =>
-            (sku && x.sku.toLowerCase() === sku.toLowerCase()) ||
-            x.name.toLowerCase() === name.toLowerCase()
-        );
-        const id = match?.id || `ing_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const ref = doc(db, ROOT_COLLECTION, outletId, 'ingredients', id);
-        batch.set(
-          ref,
-          {
-            sku: sku || match?.sku || `BHN-${id.slice(-4).toUpperCase()}`,
-            name,
-            unit: (r.unit || r.satuan || match?.unit || 'g').trim(),
-            stock: Math.max(0, Number(r.stock || r.stok ?? match?.stock ?? 0) || 0),
-            min_stock: Math.max(0, Number(r.min_stock || r.min ?? match?.min_stock ?? 0) || 0),
-            avg_cost_per_unit: Math.max(
-              0,
-              Number(r.avg_cost_per_unit || r.hpp ?? match?.avg_cost_per_unit ?? 0) || 0
-            ),
-            updatedAt: new Date().toISOString(),
-            serverUpdatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-        if (match) updated += 1;
-        else imported += 1;
-      } else {
-        const match = existingState.items.find(
-          (x) =>
-            (sku && x.sku.toLowerCase() === sku.toLowerCase()) ||
-            x.name.toLowerCase() === name.toLowerCase()
-        );
-        const id = match?.id || `itm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const ref = doc(db, ROOT_COLLECTION, outletId, 'items', id);
-        batch.set(
-          ref,
-          {
-            sku: sku || match?.sku || `BRG-${id.slice(-4).toUpperCase()}`,
-            barcode: (r.barcode || match?.barcode || '').trim(),
-            name,
-            category: (
-              r.category ||
-              r.kategori ||
-              match?.category ||
-              existingState.categories[0]?.slug ||
-              'air'
-            ).trim(),
-            station:
-              r.station === 'kitchen' || r.station === 'bar'
-                ? r.station
-                : match?.station || 'bar',
-            unit: (r.unit || r.satuan || match?.unit || 'pcs').trim(),
-            stock_type: match?.stock_type || 'finished',
-            sell_price: Math.max(0, Number(r.sell_price || r.harga ?? match?.sell_price ?? 0) || 0),
-            stock: Math.max(0, Number(r.stock || r.stok ?? match?.stock ?? 0) || 0),
-            min_stock: Math.max(0, Number(r.min_stock || r.min ?? match?.min_stock ?? 0) || 0),
-            avg_cost_per_unit: Math.max(
-              0,
-              Number(r.avg_cost_per_unit || r.hpp ?? match?.avg_cost_per_unit ?? 0) || 0
-            ),
-            recipe: match?.recipe || [],
-            bundle_items: match?.bundle_items || [],
-            batch_stock: match?.batch_stock || 0,
-            updatedAt: new Date().toISOString(),
-            serverUpdatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-        if (match) updated += 1;
-        else imported += 1;
-      }
+export function subscribeBrandCollection<T = Record<string, unknown>>(
+  brandSlug: string,
+  collectionName: string,
+  onData: (rows: T[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const db = getDb();
+  if (!db) return () => {};
+  const colRef = collection(db, ROOT_COLLECTION, normalizeBrandSlug(brandSlug), collectionName);
+  return onSnapshot(
+    colRef,
+    (snap) => {
+      onData(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T));
+    },
+    (err) => {
+      onError?.(err);
     }
+  );
+}
 
-    await batch.commit();
-  }
-
-  return { imported, updated, skipped };
+export function subscribeTenantCollections(
+  brandSlug: string,
+  onCollectionData: (colName: SyncedCollectionName, rows: Record<string, unknown>[]) => void,
+  onError?: (colName: SyncedCollectionName, err: Error) => void
+): Unsubscribe {
+  const coreCollections: SyncedCollectionName[] = [
+    'items',
+    'ingredients',
+    'transactions',
+    'shifts',
+    'categories',
+    'promos',
+    'supplierPurchases',
+    'financeEntries',
+    'staff',
+    'consignments',
+    'settings',
+  ];
+  const unsubs = coreCollections.map((colName) =>
+    subscribeBrandCollection<Record<string, unknown>>(
+      brandSlug,
+      colName,
+      (rows) => onCollectionData(colName, rows),
+      (err) => onError?.(colName, err)
+    )
+  );
+  return () => unsubs.forEach((fn) => fn());
 }
