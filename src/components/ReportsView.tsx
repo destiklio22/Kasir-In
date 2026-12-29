@@ -16,6 +16,7 @@ type ReportTab =
   | 'visitors'
   | 'items'
   | 'profit_loss'
+  | 'stock_valuation'
   | 'tax'
   | 'commissions'
   | 'payments'
@@ -36,6 +37,7 @@ const TABS: { id: ReportTab; label: string }[] = [
   { id: 'visitors', label: 'Grafik Pengunjung' },
   { id: 'items', label: 'Barang & Kategori' },
   { id: 'profit_loss', label: 'Laba Rugi' },
+  { id: 'stock_valuation', label: 'Modal Stok' },
   { id: 'tax', label: 'Laporan Pajak' },
   { id: 'commissions', label: 'Komisi Staf' },
   { id: 'payments', label: 'Metode & Channel' },
@@ -103,6 +105,22 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         (e) => e.type === 'expense' && isDateInRange(e.createdAt, dateFrom, dateTo)
       ),
     [state.financeEntries, dateFrom, dateTo]
+  );
+
+  const supplierAndConsignmentOut = useMemo(
+    () =>
+      filteredExpenses
+        .filter((e) => e.category === 'Pembelian Supplier' || e.category === 'Setor Konsinyasi')
+        .reduce((s, e) => s + e.amount, 0),
+    [filteredExpenses]
+  );
+
+  const operationalExpense = useMemo(
+    () =>
+      filteredExpenses
+        .filter((e) => e.category !== 'Pembelian Supplier' && e.category !== 'Setor Konsinyasi')
+        .reduce((s, e) => s + e.amount, 0),
+    [filteredExpenses]
   );
 
   const filteredOtherIncome = useMemo(
@@ -191,10 +209,73 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     (s, t) => s + (t.dppAmount ?? Math.max(0, t.total - (t.taxAmount || 0))),
     0
   );
-  const totalExpense = filteredExpenses.reduce((s, e) => s + e.amount, 0);
+  const totalExpense = operationalExpense;
   const totalOtherIncome = filteredOtherIncome.reduce((s, e) => s + e.amount, 0);
   const grossProfit = totalRevenue - totalTax - totalHppSnapshot;
-  const netProfit = grossProfit + totalOtherIncome - totalExpense;
+  const netProfit = grossProfit + totalOtherIncome - operationalExpense;
+
+  // Stock Valuation (Modal Tertahan)
+  const stockValuationRows = useMemo(() => {
+    const costMethod = state.settings.costMethod;
+    const pickUnitCost = (avg: number, latest?: number) =>
+      costMethod === 'latest' && typeof latest === 'number' && latest > 0 ? latest : avg;
+
+    const ingredientRows = state.ingredients.map((ig) => {
+      const unitCost = pickUnitCost(ig.avg_cost_per_unit, ig.latest_cost_per_unit);
+      const stock = Math.max(0, ig.stock || 0);
+      return {
+        id: ig.id,
+        group: 'Bahan Baku',
+        name: ig.name,
+        unit: ig.unit || 'pcs',
+        stock,
+        minStock: ig.min_stock ?? 0,
+        unitCost,
+        value: stock * unitCost,
+      };
+    });
+
+    const finishedRows = state.items
+      .filter((it) => it.stock_type === 'finished')
+      .map((it) => {
+        const unitCost = pickUnitCost(it.avg_cost_per_unit, it.latest_cost_per_unit);
+        const stock = Math.max(0, it.stock || 0);
+        return {
+          id: it.id,
+          group: 'Barang Jadi',
+          name: it.name,
+          unit: it.unit || 'pcs',
+          stock,
+          minStock: it.min_stock ?? 0,
+          unitCost,
+          value: stock * unitCost,
+        };
+      });
+
+    return [...ingredientRows, ...finishedRows].sort((a, b) => b.value - a.value);
+  }, [state.ingredients, state.items, state.settings.costMethod]);
+
+  const ingredientCapital = useMemo(
+    () =>
+      stockValuationRows
+        .filter((r) => r.group === 'Bahan Baku')
+        .reduce((s, r) => s + r.value, 0),
+    [stockValuationRows]
+  );
+
+  const finishedCapital = useMemo(
+    () =>
+      stockValuationRows
+        .filter((r) => r.group === 'Barang Jadi')
+        .reduce((s, r) => s + r.value, 0),
+    [stockValuationRows]
+  );
+
+  const totalStockCapital = ingredientCapital + finishedCapital;
+  const criticalStockCount = useMemo(
+    () => stockValuationRows.filter((r) => r.stock <= r.minStock).length,
+    [stockValuationRows]
+  );
 
   // Daily visitor & revenue series for bar chart
   const dailySeries = useMemo(() => {
@@ -370,7 +451,23 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           ['Pemasukan Lainnya', totalOtherIncome],
           ['Pengeluaran Operasional', -totalExpense],
           ['Laba Bersih', netProfit],
+          ['Info Arus Kas: Pembelian Supplier / Konsinyasi', -supplierAndConsignmentOut],
         ]
+      );
+      return;
+    }
+    if (tab === 'stock_valuation') {
+      exportRowsToCsv(
+        `modal_stok_${suffix}.csv`,
+        ['Jenis', 'Nama Item', 'Stok', 'Satuan', 'HPP / Satuan (Rp)', 'Nilai Modal (Rp)'],
+        stockValuationRows.map((r) => [
+          r.group,
+          r.name,
+          r.stock,
+          r.unit,
+          Math.round(r.unitCost),
+          Math.round(r.value),
+        ])
       );
       return;
     }
@@ -653,7 +750,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <div className="text-[19px] font-bold tabular-nums mt-1">{formatRupiah(avgTicket)}</div>
             </div>
           </div>
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse min-w-[680px] text-[13px]">
@@ -727,7 +823,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </div>
             </div>
           </div>
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5">
             <h3 className="font-bold text-[15px] mb-4">Grafik Pengunjung Harian</h3>
             <div className="overflow-x-auto pb-2">
@@ -744,7 +839,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       </span>
                       <div
                         className="w-full max-w-[38px] rounded-t-lg bg-accent transition-all"
-                        style={{ height: `${d.visitors > 0 ? Math.max(8, heightPct) : 2}%`, opacity: d.visitors > 0 ? 1 : 0.15 }}
+                        style={{
+                          height: `${d.visitors > 0 ? Math.max(8, heightPct) : 2}%`,
+                          opacity: d.visitors > 0 ? 1 : 0.15,
+                        }}
                         title={`${d.date}: ${d.visitors} pengunjung · ${formatRupiah(d.revenue)}`}
                       />
                       <span className="text-[10px] text-[#565E59] tabular-nums">
@@ -796,7 +894,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </table>
             </div>
           </div>
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden h-fit">
             <div className="px-4 py-3 border-b border-[#E4E6E2] font-bold text-[14px]">
               Ringkasan per Kategori
@@ -851,6 +948,100 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               {formatRupiah(netProfit)}
             </span>
           </div>
+          <div className="pt-2 border-t border-dashed border-[#E4E6E2] text-[12px] text-[#565E59] flex justify-between gap-3">
+            <span>Kas Keluar Pembelian Supplier / Konsinyasi (Info Arus Kas)</span>
+            <span className="font-semibold tabular-nums shrink-0">
+              {formatRupiah(supplierAndConsignmentOut)}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL STOK / PERSEDIAAN */}
+      {tab === 'stock_valuation' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
+              <div className="text-[12px] text-[#565E59]">Total Modal Tertahan</div>
+              <div className="text-[19px] font-bold text-accent tabular-nums mt-1">
+                {formatRupiah(totalStockCapital)}
+              </div>
+            </div>
+            <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
+              <div className="text-[12px] text-[#565E59]">Modal Bahan Baku</div>
+              <div className="text-[19px] font-bold tabular-nums mt-1">
+                {formatRupiah(ingredientCapital)}
+              </div>
+            </div>
+            <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
+              <div className="text-[12px] text-[#565E59]">Modal Barang Jadi</div>
+              <div className="text-[19px] font-bold tabular-nums mt-1">
+                {formatRupiah(finishedCapital)}
+              </div>
+            </div>
+            <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
+              <div className="text-[12px] text-[#565E59]">Item Kritis / Habis</div>
+              <div className="text-[19px] font-bold text-[#991B1B] tabular-nums mt-1">
+                {criticalStockCount} item
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
+            <div className="px-4 py-3 border-b border-[#E4E6E2] flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-[14px]">Rincian Modal per Item</span>
+              <span className="text-[11px] text-[#565E59]">
+                Valuasi: {state.settings.costMethod === 'latest' ? 'Harga Baru' : 'Moving Average'} (estimasi stok saat ini)
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse min-w-[640px] text-[13px]">
+                <thead>
+                  <tr className="border-b border-[#E4E6E2] bg-[#FAFBFA] text-[11px] font-bold uppercase tracking-wider text-[#565E59]">
+                    <th className="py-2.5 px-4">Item</th>
+                    <th className="py-2.5 px-3">Jenis</th>
+                    <th className="py-2.5 px-3 text-right">Stok</th>
+                    <th className="py-2.5 px-3 text-right">HPP / Satuan</th>
+                    <th className="py-2.5 px-4 text-right">Nilai Modal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E4E6E2]/80">
+                  {stockValuationRows.map((r) => {
+                    const isCritical = r.stock <= r.minStock;
+                    return (
+                      <tr key={`${r.group}_${r.id}`}>
+                        <td className="py-2.5 px-4">
+                          <div className="font-semibold text-[#141715]">{r.name}</div>
+                          {isCritical && (
+                            <span className="inline-block mt-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#FEE2E2] text-[#991B1B]">
+                              {r.stock <= 0 ? 'Habis' : 'Kritis'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-[#565E59]">{r.group}</td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">
+                          {Number(r.stock.toFixed(3))} {r.unit}
+                        </td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">
+                          {formatRupiah(r.unitCost)}
+                        </td>
+                        <td className="py-2.5 px-4 text-right tabular-nums font-bold">
+                          {formatRupiah(r.value)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {stockValuationRows.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-[#565E59]">
+                        Belum ada data bahan baku atau barang jadi.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
 
@@ -877,7 +1068,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </div>
             </div>
           </div>
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse min-w-[600px] text-[13px]">
@@ -971,7 +1161,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               ))}
             </div>
           </div>
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E4E6E2] font-bold text-[14px]">
               Breakdown Channel Penjualan
@@ -1036,7 +1225,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </table>
             </div>
           </div>
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E4E6E2] font-bold text-[14px]">
               Pembelian Supplier ({filteredPurchases.length})
@@ -1100,7 +1288,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </div>
             </div>
           </div>
-
           {allPendingShiftReviewCount > 0 && (
             <div className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[12px] text-[#991B1B] flex items-center gap-2 font-semibold">
               <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -1109,7 +1296,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </span>
             </div>
           )}
-
           {/* (a) Rekap Selisih Tutup Shift */}
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E4E6E2] font-bold text-[14px]">
@@ -1213,7 +1399,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </table>
             </div>
           </div>
-
           {/* (b) Rekap Selisih Stok Opname */}
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E4E6E2] font-bold text-[14px]">
@@ -1279,6 +1464,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </div>
         </div>
       )}
+
       {/* SELISIH SHIFT */}
       {tab === 'shift_variance' && (
         <div className="space-y-4">
@@ -1324,7 +1510,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </div>
             </div>
           </div>
-
           {allPendingShiftReviewCount > 0 && (
             <div className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[12px] text-[#991B1B] flex items-center gap-2 font-semibold">
               <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -1333,7 +1518,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </span>
             </div>
           )}
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E4E6E2] font-bold text-[14px]">
               Daftar Shift Berselisih ({dateFrom} s/d {dateTo})
