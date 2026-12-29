@@ -32,7 +32,7 @@ const seedIngredients: Ingredient[] = [
     name: 'Espresso Blend (House)',
     unit: 'g',
     stock: 420,
-    min_stock: 500, // MERAH
+    min_stock: 500,
     avg_cost_per_unit: 260,
     updatedAt: isoMinutesAgo(180),
   },
@@ -42,7 +42,7 @@ const seedIngredients: Ingredient[] = [
     name: 'Susu UHT Full Cream',
     unit: 'ml',
     stock: 1850,
-    min_stock: 1500, // KUNING
+    min_stock: 1500,
     avg_cost_per_unit: 19,
     updatedAt: isoMinutesAgo(180),
   },
@@ -52,7 +52,7 @@ const seedIngredients: Ingredient[] = [
     name: 'Gula Aren Cair',
     unit: 'ml',
     stock: 920,
-    min_stock: 400, // HIJAU
+    min_stock: 400,
     avg_cost_per_unit: 45,
     updatedAt: isoMinutesAgo(240),
   },
@@ -62,7 +62,7 @@ const seedIngredients: Ingredient[] = [
     name: 'Sirup Pandan',
     unit: 'ml',
     stock: 140,
-    min_stock: 200, // MERAH
+    min_stock: 200,
     avg_cost_per_unit: 78,
     updatedAt: isoMinutesAgo(300),
   },
@@ -72,7 +72,7 @@ const seedIngredients: Ingredient[] = [
     name: 'Matcha Powder Ceremonial',
     unit: 'g',
     stock: 260,
-    min_stock: 180, // KUNING
+    min_stock: 180,
     avg_cost_per_unit: 380,
     updatedAt: isoMinutesAgo(300),
   },
@@ -82,7 +82,7 @@ const seedIngredients: Ingredient[] = [
     name: 'Cup 16oz + Lid',
     unit: 'pcs',
     stock: 148,
-    min_stock: 60, // HIJAU
+    min_stock: 60,
     avg_cost_per_unit: 950,
     updatedAt: isoMinutesAgo(360),
   },
@@ -92,7 +92,7 @@ const seedIngredients: Ingredient[] = [
     name: 'Es Batu Kristal',
     unit: 'g',
     stock: 7200,
-    min_stock: 2000, // HIJAU
+    min_stock: 2000,
     avg_cost_per_unit: 3,
     updatedAt: isoMinutesAgo(120),
   },
@@ -102,7 +102,7 @@ const seedIngredients: Ingredient[] = [
     name: 'Mie Telur Porsi',
     unit: 'pcs',
     stock: 0,
-    min_stock: 10, // MERAH (Habis)
+    min_stock: 10,
     avg_cost_per_unit: 2400,
     updatedAt: isoMinutesAgo(90),
   },
@@ -112,7 +112,7 @@ const seedIngredients: Ingredient[] = [
     name: 'Ayam Fillet Marinasi',
     unit: 'g',
     stock: 2600,
-    min_stock: 1200, // HIJAU
+    min_stock: 1200,
     avg_cost_per_unit: 58,
     updatedAt: isoMinutesAgo(200),
   },
@@ -122,7 +122,7 @@ const seedIngredients: Ingredient[] = [
     name: 'Beras Pulen',
     unit: 'g',
     stock: 1800,
-    min_stock: 1500, // KUNING
+    min_stock: 1500,
     avg_cost_per_unit: 16,
     updatedAt: isoMinutesAgo(200),
   },
@@ -132,7 +132,7 @@ const seedIngredients: Ingredient[] = [
     name: 'Ekstrak Lemon Segar',
     unit: 'ml',
     stock: 650,
-    min_stock: 250, // HIJAU
+    min_stock: 250,
     avg_cost_per_unit: 52,
     updatedAt: isoMinutesAgo(200),
   },
@@ -142,7 +142,7 @@ const seedIngredients: Ingredient[] = [
     name: 'Daun Teh Hitam',
     unit: 'g',
     stock: 480,
-    min_stock: 150, // HIJAU
+    min_stock: 150,
     avg_cost_per_unit: 90,
     updatedAt: isoMinutesAgo(200),
   },
@@ -195,7 +195,7 @@ const seedItems: MenuItem[] = [
     id: 'item_eskop_susu',
     sku: 'ESK-01',
     barcode: '899200100201',
-    name: 'Es Kopi Susu Lab',
+    name: 'Es Kopi Susu Irama',
     category: 'eskop',
     stock_type: 'recipe',
     station: 'bar',
@@ -397,7 +397,7 @@ const seedItems: MenuItem[] = [
     id: 'item_food_mie',
     sku: 'FOD-02',
     barcode: '899500100502',
-    name: 'Mie Tek-Tek Lab',
+    name: 'Mie Tek-Tek Irama',
     category: 'food',
     stock_type: 'recipe',
     station: 'kitchen',
@@ -453,7 +453,6 @@ const seedItems: MenuItem[] = [
     unit: 'pack',
     updatedAt: isoMinutesAgo(180),
   },
-  // Bundling Menu
   {
     id: 'item_bundle_pagi',
     sku: 'BND-01',
@@ -462,7 +461,7 @@ const seedItems: MenuItem[] = [
     category: 'food',
     stock_type: 'bundle',
     station: 'kitchen',
-    sell_price: 33000, // Normal 18k + 19k = 37k
+    sell_price: 33000,
     channel_pricing: defaultChannelPricing(20),
     stock: 0,
     min_stock: 0,
@@ -648,7 +647,7 @@ const shiftId = 'shift_initial_01';
 const seedTransactions: Transaction[] = [
   {
     id: 'tx_seed_1',
-    orderNo: 'TIL-SEED-001',
+    orderNo: 'IRK-SEED-001',
     shiftId,
     channel: 'offline',
     tableOrQueue: 'Meja 02',
@@ -661,7 +660,7 @@ const seedTransactions: Transaction[] = [
     items: [
       {
         itemId: 'item_eskop_susu',
-        name: 'Es Kopi Susu Lab',
+        name: 'Es Kopi Susu Irama',
         category: 'eskop',
         station: 'bar',
         stock_type: 'recipe',
@@ -716,7 +715,7 @@ const seedTransactions: Transaction[] = [
   },
   {
     id: 'tx_seed_2',
-    orderNo: 'TIL-SEED-002',
+    orderNo: 'IRK-SEED-002',
     shiftId,
     channel: 'grabfood',
     tableOrQueue: 'GF-882',
@@ -840,7 +839,12 @@ export function normalizeLoadedState(saved: AppState): AppState {
       needsReview:
         typeof sh.needsReview === 'boolean'
           ? sh.needsReview
-          : Boolean(sh.status === 'closed' && (sh.cashDiff || 0) !== 0 && !sh.diffApprovedByOwner && !sh.reviewedAt),
+          : Boolean(
+              sh.status === 'closed' &&
+                (sh.cashDiff || 0) !== 0 &&
+                !sh.diffApprovedByOwner &&
+                !sh.reviewedAt
+            ),
       reviewStatus:
         sh.reviewStatus ||
         (sh.status === 'closed'
@@ -861,6 +865,8 @@ export function normalizeLoadedState(saved: AppState): AppState {
     })),
     settings: {
       ...saved.settings,
+      tenantId: saved.settings?.tenantId || 'irama-kopi-7f9a2c',
+      outletName: saved.settings?.outletName || 'Irama Kopi',
       costMethod: saved.settings.costMethod || 'latest',
       themeAccent: saved.settings.themeAccent || '#1B4332',
       themeBg: saved.settings.themeBg || '#F6F7F5',
@@ -939,7 +945,7 @@ export function createInitialState(): AppState {
           {
             cartKey: 'item_eskop_susu|Reg|Normal|Normal|',
             itemId: 'item_eskop_susu',
-            name: 'Es Kopi Susu Lab',
+            name: 'Es Kopi Susu Irama',
             category: 'eskop',
             station: 'bar',
             stock_type: 'recipe',
@@ -1016,11 +1022,11 @@ export function createInitialState(): AppState {
       },
     ],
     settings: {
-      tenantId: 'take-it-lab-main',
-      outletName: 'Take It Lab',
+      tenantId: 'irama-kopi-7f9a2c',
+      outletName: 'Irama Kopi',
       outletAddress: 'Jl. Kemang Timur No. 18, Jakarta',
       outletPhone: '0812-0000-4820',
-      receiptFooter: 'Terima kasih telah berkunjung ke Take It Lab.',
+      receiptFooter: 'Terima kasih telah berkunjung ke Irama Kopi.',
       defaultPaperWidth: '58mm',
       cashierName: 'Raka',
       costMethod: 'latest',
