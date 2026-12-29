@@ -117,10 +117,21 @@ function formatCountdown(seconds: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+function triggerDownload(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export default function App() {
   const [state, setState] = useState<AppState>(() => createInitialState());
   const [hydrated, setHydrated] = useState(false);
-
   const [mode, setMode] = useState<UserMode>('cashier');
   const [sessionStaffId, setSessionStaffId] = useState<string | null>(null);
   const [activeStaffId, setActiveStaffId] = useState<string>('');
@@ -134,7 +145,7 @@ export default function App() {
   const [tableLabel, setTableLabel] = useState('');
   const [discount, setDiscount] = useState(0);
 
-  // Modals
+  // Modals & UI status
   const [priceEditorItemId, setPriceEditorItemId] = useState<string | null>(null);
   const [printTx, setPrintTx] = useState<Transaction | null>(null);
   const [printStation, setPrintStation] = useState<PrintStation>('customer');
@@ -144,10 +155,11 @@ export default function App() {
     onAuthorized: () => void;
   } | null>(null);
   const [switchTargetStaffId, setSwitchTargetStaffId] = useState<string | null>(null);
-
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [autoLockSecondsLeft, setAutoLockSecondsLeft] = useState<number | null>(null);
+
   const lastActivityRef = useRef<number>(Date.now());
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
@@ -198,6 +210,7 @@ export default function App() {
   }, [state.staff, sessionStaffId]);
 
   const isPreviewLocked = !sessionStaff && mode !== 'owner';
+
   const switchTargetStaff = useMemo(
     () =>
       switchTargetStaffId
@@ -244,7 +257,6 @@ export default function App() {
     };
     window.addEventListener('pointerdown', bump);
     window.addEventListener('keydown', bump);
-
     const interval = window.setInterval(() => {
       const elapsedSec = Math.floor((Date.now() - lastActivityRef.current) / 1000);
       const remain = mins * 60 - elapsedSec;
@@ -267,7 +279,6 @@ export default function App() {
         setAutoLockSecondsLeft(remain);
       }
     }, 1000);
-
     return () => {
       window.removeEventListener('pointerdown', bump);
       window.removeEventListener('keydown', bump);
@@ -536,7 +547,6 @@ export default function App() {
     visitorCount: number;
   }) => {
     if (!activeShift || cart.length === 0) return;
-
     const nowIso = new Date().toISOString();
     const orderNo = buildOrderNumber(state.orderSequence);
     const nextIngredients = state.ingredients.map((i) => ({ ...i }));
@@ -568,10 +578,13 @@ export default function App() {
       });
     };
 
-    const deductChild = (itemId: string, qty: number, labelNote: string): BundleDeductionSnapshot | null => {
+    const deductChild = (
+      itemId: string,
+      qty: number,
+      labelNote: string
+    ): BundleDeductionSnapshot | null => {
       const m = nextItems.find((x) => x.id === itemId);
       if (!m || m.stock_type === 'bundle') return null;
-
       if (m.stock_type === 'finished') {
         m.stock = Math.max(0, m.stock - qty);
         m.updatedAt = nowIso;
@@ -583,7 +596,6 @@ export default function App() {
           qty,
         };
       }
-
       // Recipe item: batch first, then raw ingredients
       const batchUsed = Math.min(m.batch_stock || 0, qty);
       const rawUsed = qty - batchUsed;
@@ -599,7 +611,15 @@ export default function App() {
           const totalDed = comp.qty * rawUsed;
           ing.stock = Math.max(0, ing.stock - totalDed);
           ing.updatedAt = nowIso;
-          pushLog('ingredient', ing.id, ing.name, ing.unit, -totalDed, ing.stock, `${labelNote} · ${m.name}`);
+          pushLog(
+            'ingredient',
+            ing.id,
+            ing.name,
+            ing.unit,
+            -totalDed,
+            ing.stock,
+            `${labelNote} · ${m.name}`
+          );
         });
       }
       return {
@@ -618,7 +638,6 @@ export default function App() {
       const hppSnapshot = master
         ? calculateItemHpp(master, state.items, state.ingredients)
         : 0;
-
       if (!master) {
         return {
           itemId: c.itemId,
@@ -635,7 +654,6 @@ export default function App() {
           modifiers: c.modifiers,
         };
       }
-
       if (master.stock_type === 'bundle') {
         const bundleDeductions: BundleDeductionSnapshot[] = [];
         (master.bundle_items || []).forEach((comp) => {
@@ -662,7 +680,6 @@ export default function App() {
           bundle_deductions: bundleDeductions,
         };
       }
-
       const snap = deductChild(master.id, c.qty, `Order ${orderNo}`);
       return {
         itemId: master.id,
@@ -702,7 +719,6 @@ export default function App() {
     const taxAmount = taxSummary.taxAmount;
     const dppAmount = taxSummary.dppAmount;
     const total = taxSummary.total;
-
     const assignedStaff =
       state.staff.find((s) => s.id === payload.staffId) || activeStaff || null;
     const commissionRatePct = assignedStaff?.commissionPct || 0;
@@ -894,7 +910,7 @@ export default function App() {
     });
   };
 
-  // Unified 4-channel pricing + per-item taxMode save (syncs active cart + IndexedDB + offlineQueue + auditLog)
+  // Unified 4-channel pricing + per-item taxMode save
   const handleUpdateMenuPricing = (
     itemId: string,
     offlinePrice: number,
@@ -940,7 +956,7 @@ export default function App() {
     return { ok: true };
   };
 
-  // Shift open / close (variance requires reason & flags SELISIH / PERLU REVIEW without blocking PIN)
+  // Shift open / close
   const handleOpenShift = (cashierName: string, openingCash: number) => {
     const newShift = {
       id: `shift_${Date.now()}`,
@@ -1010,7 +1026,6 @@ export default function App() {
     );
   };
 
-  // Non-blocking shift close: variance requires reason, NEVER blocks on Owner PIN
   const handleRequestCloseShift = (actualCash: number, note: string, diffReason?: string) => {
     if (!activeShift) return;
     const cashSales = state.transactions
@@ -1029,12 +1044,10 @@ export default function App() {
       .reduce((s, m) => s + m.amount, 0);
     const expectedCash = activeShift.openingCash + cashSales + cashIn - cashOut;
     const diff = actualCash - expectedCash;
-
     if (diff !== 0 && !diffReason?.trim()) {
       toast('Alasan selisih kas wajib diisi.');
       return;
     }
-
     finalizeCloseShift(actualCash, expectedCash, note, diffReason);
   };
 
@@ -1095,13 +1108,11 @@ export default function App() {
       recordedAt: nowIso,
       recordedBy: 'Owner',
     };
-
     setState((prev) => {
       const target = prev.shifts.find((s) => s.id === payload.shiftId);
       const existingTotal = (target?.reimbursements || []).reduce((sum, r) => sum + r.amount, 0);
       const absDiff = Math.abs(target?.cashDiff || 0);
       const newRemaining = Math.max(0, absDiff - (existingTotal + cleanAmount));
-
       return {
         ...prev,
         shifts: prev.shifts.map((s) => {
@@ -1175,7 +1186,6 @@ export default function App() {
             createdAt: nowIso,
           }
         : null;
-
     setState((prev) => ({
       ...prev,
       financeEntries: [newEntry, ...prev.financeEntries],
@@ -1191,7 +1201,7 @@ export default function App() {
     }));
   };
 
-  // Supplier Purchase (unified through applyStockPurchase with g/ml conversion support)
+  // Supplier Purchase
   const handleAddPurchase = (payload: {
     supplierName: string;
     targetType: 'ingredient' | 'finished';
@@ -1567,7 +1577,6 @@ export default function App() {
         p.pricingMode === 'fixed'
           ? Math.round(p.fixedPrice)
           : Math.round(normalTotal * (1 - Math.min(95, p.discountPct) / 100));
-
       setState((prev) => {
         let updatedItems: MenuItem[];
         if (p.id) {
@@ -1680,7 +1689,6 @@ export default function App() {
         const nextIngredients = prev.ingredients.map((i) => ({ ...i }));
         const nextItems = prev.items.map((i) => ({ ...i }));
         const logs: StockLogEntry[] = [];
-
         entries.forEach((e) => {
           if (e.targetType === 'ingredient') {
             const ig = nextIngredients.find((x) => x.id === e.targetId);
@@ -1724,7 +1732,6 @@ export default function App() {
             });
           }
         });
-
         return {
           ...prev,
           ingredients: nextIngredients,
@@ -1899,12 +1906,10 @@ export default function App() {
             ? 'returned'
             : 'settled'
           : 'active';
-
       const cmId =
         payload.recordFinance && payload.payAmount > 0 && payload.includeInCashDrawer && activeShift
           ? `cm_${Date.now()}`
           : undefined;
-
       return {
         ...prev,
         consignments: prev.consignments.map((c) =>
@@ -1980,6 +1985,132 @@ export default function App() {
     return result.syncedCount;
   };
 
+  // Sidebar quick action: Refresh / Sync
+  const handleRefreshData = useCallback(async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      const result = await flushOfflineQueue();
+      const saved = await loadAppState();
+      if (saved) {
+        setState(normalizeLoadedState(saved));
+      }
+      await refreshQueueCount();
+      toast(
+        result.syncedCount > 0
+          ? `Sync selesai (${result.syncedCount} data terkirim).`
+          : 'Data lokal sudah diperbarui.'
+      );
+    } catch {
+      toast('Gagal menyegarkan data.');
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [isRefreshing, refreshQueueCount, toast]);
+
+  // Sidebar quick action: Export (CSV reports / JSON backup)
+  const handleExportData = useCallback(
+    (context: 'reports' | 'settings' | 'all') => {
+      const stamp = new Date().toISOString().slice(0, 10);
+      const slug = (state.settings.outletName || 'irama-kopi')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-');
+
+      if (context === 'reports') {
+        const header = [
+          'OrderNo',
+          'Tanggal',
+          'Channel',
+          'Kasir',
+          'Staf',
+          'Pembayaran',
+          'Subtotal',
+          'Diskon',
+          'Pajak',
+          'Total',
+          'Status',
+        ].join(',');
+        const rows = state.transactions.map((t) =>
+          [
+            t.orderNo,
+            t.createdAt,
+            t.channel,
+            `"${(t.cashierName || '').replace(/"/g, '""')}"`,
+            `"${(t.staffName || '').replace(/"/g, '""')}"`,
+            t.paymentMethod,
+            t.subtotal,
+            t.discount,
+            t.taxAmount || 0,
+            t.total,
+            t.status,
+          ].join(',')
+        );
+        triggerDownload(`${slug}-laporan-${stamp}.csv`, [header, ...rows].join('\n'), 'text/csv;charset=utf-8;');
+        toast('Laporan CSV berhasil diunduh.');
+        return;
+      }
+
+      const payload = {
+        app: 'Kasir-In',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        tenantId: state.settings.tenantId,
+        outletName: state.settings.outletName,
+        data: state,
+      };
+      triggerDownload(
+        `${slug}-backup-${stamp}.json`,
+        JSON.stringify(payload, null, 2),
+        'application/json;charset=utf-8;'
+      );
+      toast('Backup JSON berhasil diunduh.');
+    },
+    [state, toast]
+  );
+
+  // Sidebar quick action: Import (JSON restore for Owner)
+  const handleImportData = useCallback(
+    async (file: File, context: 'catalog' | 'settings') => {
+      if (mode !== 'owner') {
+        toast('Impor data hanya tersedia di Mode Owner.');
+        return;
+      }
+      try {
+        const text = await file.text();
+        const lower = file.name.toLowerCase();
+
+        if (lower.endsWith('.json')) {
+          const parsed = JSON.parse(text);
+          const candidate = parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+          if (!candidate || !candidate.settings || !Array.isArray(candidate.items)) {
+            toast('Format JSON backup tidak valid.');
+            return;
+          }
+          const ok = window.confirm(
+            `Restore backup "${file.name}"? Data lokal saat ini akan diganti.`
+          );
+          if (!ok) return;
+
+          const normalized = normalizeLoadedState(candidate as AppState);
+          await saveAppState(normalized);
+          setState(normalized);
+          toast('Backup JSON berhasil dipulihkan.');
+          return;
+        }
+
+        if (lower.endsWith('.csv') && context === 'catalog') {
+          toast('File CSV terbaca. Gunakan format JSON backup atau input katalog dari halaman Barang/Jasa.');
+          return;
+        }
+
+        toast('Format file belum didukung. Gunakan .json atau .csv.');
+      } catch {
+        toast('Gagal membaca file impor. Pastikan file tidak rusak.');
+      }
+    },
+    [mode, toast]
+  );
+
   const handleClearDemoCodes = () => {
     setState((prev) => ({
       ...prev,
@@ -2049,7 +2180,6 @@ export default function App() {
             options.resetIngredientStock && options.stockResetTarget === 'initial'
               ? new Map(createInitialState().ingredients.map((ing) => [ing.id, ing.stock]))
               : null;
-
           const nextIngredients = options.resetIngredientStock
             ? current.ingredients.map((ing) => ({
                 ...ing,
@@ -2057,21 +2187,18 @@ export default function App() {
                 updatedAt: nowIso,
               }))
             : current.ingredients;
-
           const stockDetail = options.resetIngredientStock
             ? options.stockResetTarget === 'initial'
               ? 'stok bahan dikembalikan ke stok awal'
               : 'stok bahan direset ke 0'
             : 'master & stok bahan tetap aman';
-
           const resetAudit: AuditLog = {
             id: `aud-reset-${Date.now()}`,
             action: 'RESET_TRANSAKSI_DUMMY',
-            actor: `Owner (${current.settings.outletName || 'Take It Lab'})`,
+            actor: `Owner (${current.settings.outletName || 'Irama Kopi'})`,
             detail: `Reset operasional berhasil: ${current.transactions.length} transaksi, ${current.shifts.length} riwayat shift, ${current.stockLogs.length} log mutasi/opname, ${current.financeEntries.length} catatan kas/keuangan, ${current.supplierPurchases.length} pembelian supplier, ${current.heldBills.length} hold bill, dan antrean sync lokal dibersihkan (${stockDetail}).`,
             createdAt: nowIso,
           };
-
           const nextState: AppState = {
             ...current,
             ingredients: nextIngredients,
@@ -2085,7 +2212,6 @@ export default function App() {
             auditLogs: [resetAudit],
             orderSequence: 1,
           };
-
           await clearOfflineQueue();
           await saveAppState(nextState);
           setState(nextState);
@@ -2139,6 +2265,10 @@ export default function App() {
   };
 
   const displayRoute: SidebarRoute = isPreviewLocked ? 'pos' : activeRoute;
+  const canEditStock =
+    mode === 'owner' ||
+    (sessionStaff?.allowedRoutes?.includes('mgmt_stock') ?? false) ||
+    (activeStaff?.allowedRoutes?.includes('mgmt_stock') ?? false);
 
   return (
     <div className="min-h-screen bg-app text-[#141715] flex relative">
@@ -2174,6 +2304,15 @@ export default function App() {
           onBlockedNavigate={(label) => toast(`Akses "${label}" dibatasi oleh Owner.`)}
           onLockOrUnlockOwner={handleLockOrUnlockOwner}
           onStaffLogout={sessionStaff ? handleStaffLogout : undefined}
+          onRefreshData={handleRefreshData}
+          isRefreshing={isRefreshing}
+          onExportData={handleExportData}
+          onImportData={handleImportData}
+          canImportData={mode === 'owner'}
+          canEditStock={canEditStock}
+          onEditStock={() => {
+            handleNavigate('mgmt_stock');
+          }}
         />
       </div>
 
@@ -2233,7 +2372,6 @@ export default function App() {
                 <option value="__logout__">Kunci / Keluar Sesi</option>
               )}
             </select>
-
             <button
               type="button"
               onClick={handleLockOrUnlockOwner}
@@ -2278,7 +2416,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Active Route Content (rendered read-only & non-interactive while preview locked) */}
+        {/* Active Route Content */}
         <main
           aria-hidden={isPreviewLocked}
           inert={isPreviewLocked}
