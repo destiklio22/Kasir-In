@@ -15,15 +15,23 @@ import { enqueueOfflineOp, getOfflineQueue, markQueueSynced } from './db';
 import type { OfflineQueueEntry, UserMode } from './types';
 
 export const DEFAULT_BRAND_SLUG = 'irama-kopi';
-export const ROOT_COLLECTION = 'brands'; // Samakan dengan 'tenants' jika Console/reader memakai tenants/
-export const IMMEDIATE_SYNC_COLLECTIONS = new Set<string>([
-  'transactions',
+export const ROOT_COLLECTION = 'brands';
+
+export const SYNCED_COLLECTIONS = [
   'items',
   'ingredients',
+  'transactions',
+  'shifts',
+  'categories',
+  'promos',
   'pricing_changes',
   'stock_movements',
   'stock_opnames',
-]);
+] as const;
+
+export type SyncedCollectionName = (typeof SYNCED_COLLECTIONS)[number];
+
+export const IMMEDIATE_SYNC_COLLECTIONS = new Set<string>(SYNCED_COLLECTIONS);
 
 export const firebaseConfig = {
   apiKey:
@@ -282,4 +290,28 @@ export function subscribeBrandCollection<T = Record<string, unknown>>(
       onError?.(err);
     }
   );
+}
+
+export function subscribeTenantCollections(
+  brandSlug: string,
+  onCollectionData: (colName: SyncedCollectionName, rows: Record<string, unknown>[]) => void,
+  onError?: (colName: SyncedCollectionName, err: Error) => void
+): Unsubscribe {
+  const coreCollections: SyncedCollectionName[] = [
+    'items',
+    'ingredients',
+    'transactions',
+    'shifts',
+    'categories',
+    'promos',
+  ];
+  const unsubs = coreCollections.map((colName) =>
+    subscribeBrandCollection<Record<string, unknown>>(
+      brandSlug,
+      colName,
+      (rows) => onCollectionData(colName, rows),
+      (err) => onError?.(colName, err)
+    )
+  );
+  return () => unsubs.forEach((fn) => fn());
 }
