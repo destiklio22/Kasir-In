@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Boxes,
@@ -13,14 +13,12 @@ import {
   LockOpen,
   LogOut,
   Package,
-  Pencil,
   Percent,
   RefreshCw,
   Settings,
   ShoppingCart,
   Tag,
   Truck,
-  Upload,
   Users,
   UtensilsCrossed,
   Wallet,
@@ -48,10 +46,6 @@ interface SidebarNavProps {
   onRefreshData?: () => void;
   isRefreshing?: boolean;
   onExportData?: (context: 'reports' | 'settings' | 'all') => void;
-  onImportData?: (file: File, context: 'catalog' | 'settings') => void;
-  canImportData?: boolean;
-  onEditStock?: () => void;
-  canEditStock?: boolean;
 }
 
 interface NavItemConfig {
@@ -155,10 +149,6 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onRefreshData,
   isRefreshing = false,
   onExportData,
-  onImportData,
-  canImportData,
-  onEditStock,
-  canEditStock,
 }) => {
   const [openGroups, setOpenGroups] = useState<Record<NavGroupConfig['key'], boolean>>(() =>
     createClosedGroupsWithActive(findGroupByRoute(activeRoute))
@@ -169,11 +159,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     setOpenGroups((prev) => (prev[activeKey] ? prev : { ...prev, [activeKey]: true }));
   }, [activeRoute]);
 
-  const importInputRef = useRef<HTMLInputElement | null>(null);
-  const [importContext, setImportContext] = useState<'catalog' | 'settings'>('settings');
-
   const isStaffRestrictedView = mode !== 'owner' && Boolean(allowedRoutes);
-  const allowImport = canImportData ?? mode === 'owner';
 
   const hasAccess = (route: SidebarRoute, requiresOwner: boolean) => {
     if (mode === 'owner') return true;
@@ -192,24 +178,6 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     }
     onNavigate(route);
     onCloseMobile();
-  };
-
-  const triggerImport = (context: 'catalog' | 'settings') => {
-    if (!allowImport) {
-      onBlockedNavigate?.('Impor Data');
-      return;
-    }
-    setImportContext(context);
-    importInputRef.current?.click();
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file && onImportData) {
-      onImportData(file, importContext);
-      onCloseMobile();
-    }
-    e.target.value = '';
   };
 
   const getBadgeValue = (badgeKey?: NavItemConfig['badgeKey']) => {
@@ -374,86 +342,6 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                     const active = activeRoute === id;
                     const locked = mode !== 'owner' && !hasAccess(id, requiresOwner);
                     const badge = getBadgeValue(badgeKey);
-                    const allowEditStock =
-                      id === 'mgmt_stock' && (canEditStock ?? !locked) && Boolean(onEditStock);
-
-                    if (id === 'mgmt_stock' && onEditStock) {
-                      return (
-                        <div
-                          key={id}
-                          className={`group flex items-center gap-1 rounded-lg transition-colors ${
-                            locked
-                              ? 'opacity-55'
-                              : active
-                                ? 'bg-accent text-white'
-                                : 'hover:bg-[#EEF0EC]'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            disabled={locked}
-                            aria-disabled={locked}
-                            title={locked ? 'Akses dibatasi oleh Owner' : label}
-                            onClick={() => handleSelect(id, label, locked)}
-                            className={`flex-1 min-w-0 min-h-[38px] flex items-center gap-2.5 px-2.5 rounded-lg text-left text-[13px] ${
-                              locked
-                                ? 'text-[#848C86] cursor-not-allowed'
-                                : active
-                                  ? 'text-white font-semibold'
-                                  : 'text-[#141715] font-medium'
-                            }`}
-                          >
-                            <Icon
-                              className={`w-4 h-4 shrink-0 ${
-                                locked
-                                  ? 'text-[#9AA19C]'
-                                  : active
-                                    ? 'text-white'
-                                    : 'text-[#565E59]'
-                              }`}
-                            />
-                            <span className="flex-1 truncate">{label}</span>
-                            {badge !== undefined && badge > 0 && !locked && (
-                              <span
-                                className={`px-1.5 py-0.5 text-[10px] font-bold rounded-md tabular-nums ${
-                                  active
-                                    ? 'bg-white/20 text-white'
-                                    : 'bg-[#FEE2E2] text-[#991B1B]'
-                                }`}
-                              >
-                                {badge}
-                              </span>
-                            )}
-                            {locked && (
-                              <Lock
-                                aria-label="Akses dibatasi oleh Owner"
-                                className="w-3 h-3 shrink-0 text-[#848C86]"
-                              />
-                            )}
-                          </button>
-
-                          {allowEditStock && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onEditStock?.();
-                                onCloseMobile();
-                              }}
-                              title="Edit Stok Bahan"
-                              aria-label="Edit Stok Bahan"
-                              className={`mr-1.5 w-7 h-7 rounded-md flex items-center justify-center transition-colors ${
-                                active
-                                  ? 'text-white/90 hover:bg-white/15'
-                                  : 'text-[#565E59] hover:bg-white hover:text-[#141715]'
-                              }`}
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      );
-                    }
 
                     return (
                       <button
@@ -502,25 +390,6 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                     );
                   })}
 
-                  {/* Contextual sub-actions */}
-                  {group.key === 'catalog' && onImportData && (
-                    <button
-                      type="button"
-                      disabled={!allowImport}
-                      title={allowImport ? 'Impor Katalog (CSV/JSON)' : 'Khusus Mode Owner'}
-                      onClick={() => triggerImport('catalog')}
-                      className={`w-full min-h-[34px] flex items-center gap-2 px-2.5 rounded-lg text-left text-[12px] font-medium transition-colors ${
-                        allowImport
-                          ? 'text-[#565E59] hover:bg-[#F6F7F5] hover:text-[#141715]'
-                          : 'text-[#9AA19C] opacity-55 cursor-not-allowed'
-                      }`}
-                    >
-                      <Upload className="w-3.5 h-3.5 shrink-0" />
-                      <span className="flex-1 truncate">Impor Katalog</span>
-                      {!allowImport && <Lock className="w-3 h-3 shrink-0" />}
-                    </button>
-                  )}
-
                   {group.key === 'finance' && onExportData && (
                     <button
                       type="button"
@@ -535,31 +404,19 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                     </button>
                   )}
 
-                  {group.key === 'system' && mode === 'owner' && (
-                    <div className="pt-1 flex items-center gap-1.5 px-1">
-                      {onExportData && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onExportData('settings');
-                            onCloseMobile();
-                          }}
-                          className="flex-1 h-8 rounded-lg border border-[#E4E6E2] bg-[#FAFBF9] hover:bg-[#EEF0EC] text-[11px] font-semibold text-[#141715] flex items-center justify-center gap-1"
-                        >
-                          <Download className="w-3 h-3" />
-                          <span>Backup</span>
-                        </button>
-                      )}
-                      {onImportData && (
-                        <button
-                          type="button"
-                          onClick={() => triggerImport('settings')}
-                          className="flex-1 h-8 rounded-lg border border-[#E4E6E2] bg-[#FAFBF9] hover:bg-[#EEF0EC] text-[11px] font-semibold text-[#141715] flex items-center justify-center gap-1"
-                        >
-                          <Upload className="w-3 h-3" />
-                          <span>Restore</span>
-                        </button>
-                      )}
+                  {group.key === 'system' && mode === 'owner' && onExportData && (
+                    <div className="pt-1 px-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onExportData('settings');
+                          onCloseMobile();
+                        }}
+                        className="w-full h-8 rounded-lg border border-[#E4E6E2] bg-[#FAFBF9] hover:bg-[#EEF0EC] text-[11px] font-semibold text-[#141715] flex items-center justify-center gap-1"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>Backup</span>
+                      </button>
                     </div>
                   )}
                 </div>
@@ -577,54 +434,37 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       </nav>
 
       {/* Bottom Quick Utilities */}
-      <div className="px-3 py-2.5 border-t border-[#E4E6E2] bg-[#FAFBF9] space-y-1.5">
-        <div className="flex items-center gap-1.5">
-          {onRefreshData && (
-            <button
-              type="button"
-              disabled={isRefreshing}
-              onClick={onRefreshData}
-              className="flex-1 h-9 rounded-lg border border-[#E4E6E2] bg-white hover:bg-[#EEF0EC] text-[12px] font-semibold text-[#141715] flex items-center justify-center gap-1.5 disabled:opacity-60"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-              <span>{isRefreshing ? 'Sync...' : 'Refresh'}</span>
-            </button>
-          )}
-          {onExportData && (
-            <button
-              type="button"
-              onClick={() => {
-                onExportData('all');
-                onCloseMobile();
-              }}
-              className="h-9 px-3 rounded-lg border border-[#E4E6E2] bg-white hover:bg-[#EEF0EC] text-[12px] font-semibold text-[#141715] flex items-center justify-center gap-1"
-              title="Ekspor Data"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Ekspor</span>
-            </button>
-          )}
-          {onImportData && (
-            <button
-              type="button"
-              disabled={!allowImport}
-              onClick={() => triggerImport('settings')}
-              title={allowImport ? 'Impor Data' : 'Khusus Mode Owner'}
-              className="h-9 px-3 rounded-lg border border-[#E4E6E2] bg-white hover:bg-[#EEF0EC] text-[12px] font-semibold text-[#141715] flex items-center justify-center gap-1 disabled:opacity-45 disabled:cursor-not-allowed"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Impor</span>
-            </button>
-          )}
+      {(onRefreshData || onExportData) && (
+        <div className="px-3 py-2.5 border-t border-[#E4E6E2] bg-[#FAFBF9]">
+          <div className="flex items-center gap-1.5">
+            {onRefreshData && (
+              <button
+                type="button"
+                disabled={isRefreshing}
+                onClick={onRefreshData}
+                className="flex-1 h-9 rounded-lg border border-[#E4E6E2] bg-white hover:bg-[#EEF0EC] text-[12px] font-semibold text-[#141715] flex items-center justify-center gap-1.5 disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                <span>{isRefreshing ? 'Sync...' : 'Refresh'}</span>
+              </button>
+            )}
+            {onExportData && (
+              <button
+                type="button"
+                onClick={() => {
+                  onExportData('all');
+                  onCloseMobile();
+                }}
+                className="h-9 px-3 rounded-lg border border-[#E4E6E2] bg-white hover:bg-[#EEF0EC] text-[12px] font-semibold text-[#141715] flex items-center justify-center gap-1"
+                title="Ekspor Data"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Ekspor</span>
+              </button>
+            )}
+          </div>
         </div>
-        <input
-          ref={importInputRef}
-          type="file"
-          accept=".json,.csv"
-          onChange={handleFileChange}
-          className="hidden"
-        />
-      </div>
+      )}
     </div>
   );
 
