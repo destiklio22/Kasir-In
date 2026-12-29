@@ -367,6 +367,40 @@ export default function App() {
             ).sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
             return { ...prev, financeEntries: merged };
           }
+          if (colName === 'staff') {
+            const remote = rows as unknown as StaffMember[];
+            const merged = mergeById(
+              prev.staff,
+              remote,
+              (r) => toMillis(r.accessCodeUpdatedAt || r.createdAt),
+              false
+            );
+            return { ...prev, staff: merged };
+          }
+          if (colName === 'consignments') {
+            const remote = rows as unknown as ConsignmentRecord[];
+            const merged = mergeById(
+              prev.consignments,
+              remote,
+              (r) => toMillis(r.updatedAt || r.createdAt),
+              true
+            ).sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+            return { ...prev, consignments: merged };
+          }
+          if (colName === 'settings') {
+            const docRow = rows.find((r) => r.id === 'outlet') || rows[0];
+            if (!docRow) return prev;
+            const { id: _id, brandSlug: _b, role: _r, updatedAt: _u, ...rest } =
+              docRow as Record<string, unknown>;
+            return {
+              ...prev,
+              settings: {
+                ...prev.settings,
+                ...(rest as Partial<OutletSettings>),
+                tenantId: brandSlug,
+              },
+            };
+          }
           return prev;
         });
       },
@@ -2258,9 +2292,10 @@ export default function App() {
   };
 
   const handleUpdateSettings = (patch: Partial<OutletSettings>) => {
+    const nextSettings = { ...stateRef.current.settings, ...patch, tenantId: brandSlug };
     setState((prev) => ({
       ...prev,
-      settings: { ...prev.settings, ...patch },
+      settings: nextSettings,
       auditLogs: appendAudit(
         prev,
         'update_settings',
@@ -2268,6 +2303,16 @@ export default function App() {
         'Pengaturan outlet/printer diperbarui.'
       ),
     }));
+    if (mode === 'owner') {
+      void queueTenantMutation({
+        tenantId: brandSlug,
+        collection: 'settings',
+        operation: 'update',
+        role: 'owner',
+        docId: 'outlet',
+        payload: nextSettings,
+      }).then(() => refreshQueueCount());
+    }
   };
 
   const handleChangePin = async (oldPin: string, newPin: string) => {
@@ -2306,46 +2351,57 @@ export default function App() {
 
   const handleSaveStaff = (payload: Omit<StaffMember, 'id' | 'createdAt'> & { id?: string }) => {
     const nowIso = new Date().toISOString();
-    setState((prev) => {
-      if (payload.id) {
-        return {
-          ...prev,
-          staff: prev.staff.map((s) => (s.id === payload.id ? { ...s, ...payload } : s)),
-          auditLogs: appendAudit(
-            prev,
-            'update_staff',
-            'Owner',
-            `Edit staf "${payload.name}" (${payload.role}, komisi ${payload.commissionPct}%).`
-          ),
-        };
-      }
-      const created: StaffMember = {
-        ...payload,
-        id: `stf_${Date.now()}`,
-        createdAt: nowIso,
-      };
-      return {
-        ...prev,
-        staff: [...prev.staff, created],
-        auditLogs: appendAudit(
-          prev,
-          'create_staff',
-          'Owner',
-          `Tambah staf "${payload.name}" (${payload.role}).`
-        ),
-      };
-    });
+    const docId = payload.id || `stf_${Date.now()}`;
+    const isUpdate = Boolean(payload.id);
+    const existing = payload.id
+      ? stateRef.current.staff.find((s) => s.id === payload.id)
+      : undefined;
+    const record: StaffMember = existing
+      ? { ...existing, ...payload }
+      : { ...payload, id: docId, createdAt: nowIso };
+
+    setState((prev) => ({
+      ...prev,
+      staff: isUpdate
+        ? prev.staff.map((s) => (s.id === docId ? record : s))
+        : [...prev.staff, record],
+      auditLogs: appendAudit(
+        prev,
+        isUpdate ? 'update_staff' : 'create_staff',
+        'Owner',
+        `${isUpdate ? 'Edit' : 'Tambah'} staf "${record.name}" (${record.role}, komisi ${record.commissionPct}%).`
+      ),
+    }));
+
+    if (mode === 'owner') {
+      void queueTenantMutation({
+        tenantId: brandSlug,
+        collection: 'staff',
+        operation: isUpdate ? 'update' : 'create',
+        role: 'owner',
+        docId,
+        payload: record,
+      }).then(() => refreshQueueCount());
+    }
   };
 
   const handleDeleteStaff = (id: string) => {
-    setState((prev) => {
-      const target = prev.staff.find((s) => s.id === id);
-      return {
-        ...prev,
-        staff: prev.staff.filter((s) => s.id !== id),
-        auditLogs: appendAudit(prev, 'delete_staff', 'Owner', `Hapus staf "${target?.name || id}".`),
-      };
-    });
+    const target = stateRef.current.staff.find((s) => s.id === id);
+    setState((prev) => ({
+      ...prev,
+      staff: prev.staff.filter((s) => s.id !== id),
+      auditLogs: appendAudit(prev, 'delete_staff', 'Owner', `Hapus staf "${target?.name || id}".`),
+    }));
+    if (mode === 'owner') {
+      void queueTenantMutation({
+        tenantId: brandSlug,
+        collection: 'staff',
+        operation: 'delete',
+        role: 'owner',
+        docId: id,
+        payload: { id, deletedAt: new Date().toISOString() },
+      }).then(() => refreshQueueCount());
+    }
   };
 
   const handleSaveConsignment = (payload: {
@@ -2362,36 +2418,42 @@ export default function App() {
     const nowIso = new Date().toISOString();
     const actor =
       mode === 'owner' ? 'Owner' : activeShift?.cashierName || state.settings.cashierName;
-    setState((prev) => {
-      const created: ConsignmentRecord = {
-        id: `cns_${Date.now()}`,
-        consignorName: payload.consignorName,
-        itemName: payload.itemName,
-        qtyInitial: payload.qtyInitial,
-        qtySold: 0,
-        qtyReturned: 0,
-        unitCost: payload.unitCost,
-        sellPrice: payload.sellPrice,
-        paymentMethod: payload.paymentMethod,
-        paidAmount: 0,
-        status: 'active',
-        receiptImage: payload.receiptImage,
-        note: payload.note,
+    const created: ConsignmentRecord = {
+      id: `cns_${Date.now()}`,
+      consignorName: payload.consignorName,
+      itemName: payload.itemName,
+      qtyInitial: payload.qtyInitial,
+      qtySold: 0,
+      qtyReturned: 0,
+      unitCost: payload.unitCost,
+      sellPrice: payload.sellPrice,
+      paymentMethod: payload.paymentMethod,
+      paidAmount: 0,
+      status: 'active',
+      receiptImage: payload.receiptImage,
+      note: payload.note,
+      actor,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    setState((prev) => ({
+      ...prev,
+      consignments: [created, ...prev.consignments],
+      auditLogs: appendAudit(
+        prev,
+        'consignment_entry',
         actor,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-      return {
-        ...prev,
-        consignments: [created, ...prev.consignments],
-        auditLogs: appendAudit(
-          prev,
-          'consignment_entry',
-          actor,
-          `Titip barang "${payload.itemName}" (${payload.qtyInitial} pcs) dari ${payload.consignorName}.`
-        ),
-      };
-    });
+        `Titip barang "${payload.itemName}" (${payload.qtyInitial} pcs) dari ${payload.consignorName}.`
+      ),
+    }));
+    void queueTenantMutation({
+      tenantId: brandSlug,
+      collection: 'consignments',
+      operation: 'create',
+      role: mode,
+      docId: created.id,
+      payload: created,
+    }).then(() => refreshQueueCount());
   };
 
   const handleSettleConsignment = (payload: {
@@ -2406,86 +2468,103 @@ export default function App() {
     const nowIso = new Date().toISOString();
     const actor =
       mode === 'owner' ? 'Owner' : activeShift?.cashierName || state.settings.cashierName;
-    setState((prev) => {
-      const target = prev.consignments.find((c) => c.id === payload.id);
-      if (!target) return prev;
-      const nextSold = Math.min(
-        target.qtyInitial - target.qtyReturned,
-        target.qtySold + payload.qtySoldAdd
-      );
-      const nextRet = Math.min(
-        target.qtyInitial - nextSold,
-        target.qtyReturned + payload.qtyReturnedAdd
-      );
-      const nextPaid = target.paidAmount + payload.payAmount;
-      const remainQty = Math.max(0, target.qtyInitial - nextSold - nextRet);
-      const totalDue = nextSold * target.unitCost;
-      const nextStatus: ConsignmentRecord['status'] =
-        remainQty === 0 && nextPaid >= totalDue
-          ? nextSold === 0 && nextRet > 0
-            ? 'returned'
-            : 'settled'
-          : 'active';
-      const cmId =
-        payload.recordFinance && payload.payAmount > 0 && payload.includeInCashDrawer && activeShift
-          ? `cm_${Date.now()}`
-          : undefined;
-      return {
-        ...prev,
-        consignments: prev.consignments.map((c) =>
-          c.id === payload.id
-            ? {
-                ...c,
-                qtySold: nextSold,
-                qtyReturned: nextRet,
-                paidAmount: nextPaid,
-                paymentMethod: payload.paymentMethod,
-                status: nextStatus,
-                updatedAt: nowIso,
-              }
-            : c
-        ),
-        financeEntries:
-          payload.recordFinance && payload.payAmount > 0
-            ? [
-                {
-                  id: `fin_${Date.now()}`,
-                  type: 'expense',
-                  amount: payload.payAmount,
-                  category: 'Setor Konsinyasi',
-                  note: `${target.consignorName} · ${target.itemName} (${payload.paymentMethod.toUpperCase()})`,
-                  includeInCashDrawer: Boolean(cmId),
-                  linkedCashMovementId: cmId,
-                  actor,
-                  createdAt: nowIso,
-                },
-                ...prev.financeEntries,
-              ]
-            : prev.financeEntries,
-        cashMovements:
-          cmId && activeShift
-            ? [
-                {
-                  id: cmId,
-                  shiftId: activeShift.id,
-                  type: 'out',
-                  amount: payload.payAmount,
-                  category: 'Setor Konsinyasi',
-                  note: `${target.consignorName} · ${target.itemName}`,
-                  actor,
-                  createdAt: nowIso,
-                },
-                ...prev.cashMovements,
-              ]
-            : prev.cashMovements,
-        auditLogs: appendAudit(
-          prev,
-          'consignment_settle',
-          actor,
-          `Settle konsinyasi "${target.itemName}" (+${payload.qtySoldAdd} laku, +${payload.qtyReturnedAdd} retur, bayar ${formatRupiah(payload.payAmount)}).`
-        ),
-      };
-    });
+    const prev = stateRef.current;
+    const target = prev.consignments.find((c) => c.id === payload.id);
+    if (!target) return;
+    const nextSold = Math.min(
+      target.qtyInitial - target.qtyReturned,
+      target.qtySold + payload.qtySoldAdd
+    );
+    const nextRet = Math.min(
+      target.qtyInitial - nextSold,
+      target.qtyReturned + payload.qtyReturnedAdd
+    );
+    const nextPaid = target.paidAmount + payload.payAmount;
+    const remainQty = Math.max(0, target.qtyInitial - nextSold - nextRet);
+    const totalDue = nextSold * target.unitCost;
+    const nextStatus: ConsignmentRecord['status'] =
+      remainQty === 0 && nextPaid >= totalDue
+        ? nextSold === 0 && nextRet > 0
+          ? 'returned'
+          : 'settled'
+        : 'active';
+    const cmId =
+      payload.recordFinance && payload.payAmount > 0 && payload.includeInCashDrawer && activeShift
+        ? `cm_${Date.now()}`
+        : undefined;
+    const updatedConsignment: ConsignmentRecord = {
+      ...target,
+      qtySold: nextSold,
+      qtyReturned: nextRet,
+      paidAmount: nextPaid,
+      paymentMethod: payload.paymentMethod,
+      status: nextStatus,
+      updatedAt: nowIso,
+    };
+    const newFinanceEntry =
+      payload.recordFinance && payload.payAmount > 0
+        ? {
+            id: `fin_${Date.now()}`,
+            type: 'expense' as const,
+            amount: payload.payAmount,
+            category: 'Setor Konsinyasi',
+            note: `${target.consignorName} · ${target.itemName} (${payload.paymentMethod.toUpperCase()})`,
+            includeInCashDrawer: Boolean(cmId),
+            linkedCashMovementId: cmId,
+            actor,
+            createdAt: nowIso,
+          }
+        : null;
+
+    setState((curr) => ({
+      ...curr,
+      consignments: curr.consignments.map((c) => (c.id === payload.id ? updatedConsignment : c)),
+      financeEntries: newFinanceEntry
+        ? [newFinanceEntry, ...curr.financeEntries]
+        : curr.financeEntries,
+      cashMovements:
+        cmId && activeShift
+          ? [
+              {
+                id: cmId,
+                shiftId: activeShift.id,
+                type: 'out',
+                amount: payload.payAmount,
+                category: 'Setor Konsinyasi',
+                note: `${target.consignorName} · ${target.itemName}`,
+                actor,
+                createdAt: nowIso,
+              },
+              ...curr.cashMovements,
+            ]
+          : curr.cashMovements,
+      auditLogs: appendAudit(
+        curr,
+        'consignment_settle',
+        actor,
+        `Settle konsinyasi "${target.itemName}" (+${payload.qtySoldAdd} laku, +${payload.qtyReturnedAdd} retur, bayar ${formatRupiah(payload.payAmount)}).`
+      ),
+    }));
+
+    void queueTenantMutation({
+      tenantId: brandSlug,
+      collection: 'consignments',
+      operation: 'update',
+      role: mode,
+      docId: updatedConsignment.id,
+      payload: updatedConsignment,
+    }).then(() => refreshQueueCount());
+
+    if (newFinanceEntry) {
+      void queueTenantMutation({
+        tenantId: brandSlug,
+        collection: 'financeEntries',
+        operation: 'create',
+        role: mode,
+        docId: newFinanceEntry.id,
+        payload: newFinanceEntry,
+      }).then(() => refreshQueueCount());
+    }
   };
 
   const handleDeleteConsignment = (id: string) => {
@@ -2493,6 +2572,14 @@ export default function App() {
       ...prev,
       consignments: prev.consignments.filter((c) => c.id !== id),
     }));
+    void queueTenantMutation({
+      tenantId: brandSlug,
+      collection: 'consignments',
+      operation: 'delete',
+      role: mode,
+      docId: id,
+      payload: { id, deletedAt: new Date().toISOString() },
+    }).then(() => refreshQueueCount());
   };
 
   const handleSyncOfflineQueue = async () => {
