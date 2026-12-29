@@ -13,6 +13,7 @@ import {
   LockOpen,
   LogOut,
   Package,
+  Pencil,
   Percent,
   RefreshCw,
   Settings,
@@ -49,6 +50,8 @@ interface SidebarNavProps {
   onExportData?: (context: 'reports' | 'settings' | 'all') => void;
   onImportData?: (file: File, context: 'catalog' | 'settings') => void;
   canImportData?: boolean;
+  onEditStock?: () => void;
+  canEditStock?: boolean;
 }
 
 interface NavItemConfig {
@@ -154,6 +157,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onExportData,
   onImportData,
   canImportData,
+  onEditStock,
+  canEditStock,
 }) => {
   const [openGroups, setOpenGroups] = useState<Record<NavGroupConfig['key'], boolean>>(() =>
     createClosedGroupsWithActive(findGroupByRoute(activeRoute))
@@ -369,6 +374,86 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                     const active = activeRoute === id;
                     const locked = mode !== 'owner' && !hasAccess(id, requiresOwner);
                     const badge = getBadgeValue(badgeKey);
+                    const allowEditStock =
+                      id === 'mgmt_stock' && (canEditStock ?? !locked) && Boolean(onEditStock);
+
+                    if (id === 'mgmt_stock' && onEditStock) {
+                      return (
+                        <div
+                          key={id}
+                          className={`group flex items-center gap-1 rounded-lg transition-colors ${
+                            locked
+                              ? 'opacity-55'
+                              : active
+                                ? 'bg-accent text-white'
+                                : 'hover:bg-[#EEF0EC]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            disabled={locked}
+                            aria-disabled={locked}
+                            title={locked ? 'Akses dibatasi oleh Owner' : label}
+                            onClick={() => handleSelect(id, label, locked)}
+                            className={`flex-1 min-w-0 min-h-[38px] flex items-center gap-2.5 px-2.5 rounded-lg text-left text-[13px] ${
+                              locked
+                                ? 'text-[#848C86] cursor-not-allowed'
+                                : active
+                                  ? 'text-white font-semibold'
+                                  : 'text-[#141715] font-medium'
+                            }`}
+                          >
+                            <Icon
+                              className={`w-4 h-4 shrink-0 ${
+                                locked
+                                  ? 'text-[#9AA19C]'
+                                  : active
+                                    ? 'text-white'
+                                    : 'text-[#565E59]'
+                              }`}
+                            />
+                            <span className="flex-1 truncate">{label}</span>
+                            {badge !== undefined && badge > 0 && !locked && (
+                              <span
+                                className={`px-1.5 py-0.5 text-[10px] font-bold rounded-md tabular-nums ${
+                                  active
+                                    ? 'bg-white/20 text-white'
+                                    : 'bg-[#FEE2E2] text-[#991B1B]'
+                                }`}
+                              >
+                                {badge}
+                              </span>
+                            )}
+                            {locked && (
+                              <Lock
+                                aria-label="Akses dibatasi oleh Owner"
+                                className="w-3 h-3 shrink-0 text-[#848C86]"
+                              />
+                            )}
+                          </button>
+
+                          {allowEditStock && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onEditStock?.();
+                                onCloseMobile();
+                              }}
+                              title="Edit Stok Bahan"
+                              aria-label="Edit Stok Bahan"
+                              className={`mr-1.5 w-7 h-7 rounded-md flex items-center justify-center transition-colors ${
+                                active
+                                  ? 'text-white/90 hover:bg-white/15'
+                                  : 'text-[#565E59] hover:bg-white hover:text-[#141715]'
+                              }`}
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    }
 
                     return (
                       <button
