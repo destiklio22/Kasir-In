@@ -2614,6 +2614,3 @@ export default function App() {
     </div>
   );
 }
-```[cite: 7]
-
-Kalau `App.tsx` sudah lolos build, kirimkan `ManagementViews.tsx` untuk kita pasang impor CSV + download template di dalam `Barang / Jasa` dan `Stok Bahan`.
