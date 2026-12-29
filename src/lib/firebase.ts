@@ -3,21 +3,38 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   getFirestore,
+  onSnapshot,
   serverTimestamp,
   setDoc,
   type Firestore,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import { enqueueOfflineOp, getOfflineQueue, markQueueSynced } from './db';
 import type { OfflineQueueEntry, UserMode } from './types';
 
+export const DEFAULT_BRAND_SLUG = 'irama-kopi';
+
 export const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '',
+  apiKey:
+    import.meta.env.VITE_FIREBASE_API_KEY ||
+    'AIzaSyBvhtURz5jubR_CZqhwCxLPeUcesntU9Rs',
+  authDomain:
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ||
+    'kasir-irama-kopi.firebaseapp.com',
+  projectId:
+    import.meta.env.VITE_FIREBASE_PROJECT_ID || 'kasir-irama-kopi',
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ||
+    'kasir-irama-kopi.firebasestorage.app',
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '862896064799',
+  appId:
+    import.meta.env.VITE_FIREBASE_APP_ID ||
+    '1:862896064799:web:df7dc24d3bf9a4ceca882a',
+  measurementId:
+    import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-ZZ42ZZ49CK',
 };
 
 export const isFirebaseConfigured = Boolean(
@@ -43,8 +60,29 @@ const OWNER_ONLY_COLLECTIONS = new Set([
   'settings',
 ]);
 
-export function tenantCollectionPath(tenantId: string, collectionName: string): string {
-  return `tenants/${tenantId}/${collectionName}`;
+function normalizeBrandSlug(slug?: string): string {
+  const cleaned = (slug || '').trim();
+  return cleaned || DEFAULT_BRAND_SLUG;
+}
+
+function stripUndefined(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(stripUndefined);
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+export function tenantCollectionPath(brandSlug: string, collectionName: string): string {
+  return `brands/${normalizeBrandSlug(brandSlug)}/${collectionName}`;
 }
 
 export function assertRolePermission(role: UserMode, collectionName: string): void {
@@ -63,14 +101,15 @@ export async function queueTenantMutation(params: {
 }): Promise<OfflineQueueEntry> {
   assertRolePermission(params.role, params.collection);
 
+  const brandSlug = normalizeBrandSlug(params.tenantId);
   const entry: OfflineQueueEntry = {
     id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-    tenantId: params.tenantId,
+    tenantId: brandSlug,
     collection: params.collection,
     operation: params.operation,
     role: params.role,
     docId: params.docId,
-    payload: params.payload,
+    payload: stripUndefined(params.payload),
     createdAt: new Date().toISOString(),
     synced: false,
     retries: 0,
@@ -78,7 +117,6 @@ export async function queueTenantMutation(params: {
 
   await enqueueOfflineOp(entry);
 
-  // Coba langsung flush jika online & Firebase sudah dikonfigurasi
   if (isFirebaseConfigured && (typeof navigator === 'undefined' || navigator.onLine)) {
     await flushOfflineQueue();
   }
@@ -91,11 +129,23 @@ export interface SyncResult {
   pendingCount: number;
   mode: 'stub-local' | 'firestore';
   message: string;
+  lastError?: string;
 }
 
 async function writeEntryToFirestore(db: Firestore, entry: OfflineQueueEntry): Promise<void> {
-  const colRef = collection(db, 'tenants', entry.tenantId, entry.collection);
+  const brandSlug = normalizeBrandSlug(entry.tenantId);
+  const colRef = collection(db, 'brands', brandSlug, entry.collection);
   const docRef = entry.docId ? doc(colRef, entry.docId) : doc(colRef);
+
+  // Pastikan dokumen induk /brands/{brandSlug} ada agar navigasi Console jelas
+  await setDoc(
+    doc(db, 'brands', brandSlug),
+    {
+      slug: brandSlug,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
 
   if (entry.operation === 'delete') {
     await deleteDoc(docRef);
@@ -104,7 +154,7 @@ async function writeEntryToFirestore(db: Firestore, entry: OfflineQueueEntry): P
 
   const rawPayload =
     entry.payload && typeof entry.payload === 'object'
-      ? (entry.payload as Record<string, unknown>)
+      ? (stripUndefined(entry.payload) as Record<string, unknown>)
       : { value: entry.payload };
 
   await setDoc(
@@ -112,7 +162,7 @@ async function writeEntryToFirestore(db: Firestore, entry: OfflineQueueEntry): P
     {
       ...rawPayload,
       id: docRef.id,
-      tenantId: entry.tenantId,
+      brandSlug,
       role: entry.role,
       updatedAt: serverTimestamp(),
     },
@@ -144,25 +194,26 @@ export async function flushOfflineQueue(): Promise<SyncResult> {
 
   const db = getDb();
   if (!db) {
-    const ids = pending.map((item) => item.id);
-    await markQueueSynced(ids);
     return {
-      syncedCount: ids.length,
-      pendingCount: 0,
+      syncedCount: 0,
+      pendingCount: pending.length,
       mode: 'stub-local',
-      message: `${ids.length} mutasi diproses di stub sinkronisasi lokal (env Firebase belum diisi).`,
+      message: 'Firebase belum siap; mutasi tetap disimpan di antrean lokal.',
     };
   }
 
   const syncedIds: string[] = [];
   let failedCount = 0;
+  let lastError = '';
 
   for (const item of pending) {
     try {
       await writeEntryToFirestore(db, item);
       syncedIds.push(item.id);
-    } catch {
+    } catch (err) {
       failedCount += 1;
+      lastError = err instanceof Error ? err.message : String(err);
+      console.error('[Firestore Sync Error]', item.collection, item.docId, err);
     }
   }
 
@@ -174,9 +225,40 @@ export async function flushOfflineQueue(): Promise<SyncResult> {
     syncedCount: syncedIds.length,
     pendingCount: failedCount,
     mode: 'firestore',
+    lastError: lastError || undefined,
     message:
       failedCount === 0
         ? `${syncedIds.length} mutasi berhasil dikirim ke Firestore.`
-        : `${syncedIds.length} mutasi terkirim, ${failedCount} masih tertunda (cek rules/koneksi).`,
+        : `${syncedIds.length} mutasi terkirim, ${failedCount} masih tertunda (${lastError || 'cek rules/slug'}).`,
   };
+}
+
+export async function fetchBrandCollection<T = Record<string, unknown>>(
+  brandSlug: string,
+  collectionName: string
+): Promise<T[]> {
+  const db = getDb();
+  if (!db) return [];
+  const snap = await getDocs(collection(db, 'brands', normalizeBrandSlug(brandSlug), collectionName));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T);
+}
+
+export function subscribeBrandCollection<T = Record<string, unknown>>(
+  brandSlug: string,
+  collectionName: string,
+  onData: (rows: T[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const db = getDb();
+  if (!db) return () => {};
+  const colRef = collection(db, 'brands', normalizeBrandSlug(brandSlug), collectionName);
+  return onSnapshot(
+    colRef,
+    (snap) => {
+      onData(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as T));
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
 }
