@@ -44,7 +44,7 @@ import { SidebarNav } from './components/SidebarNav';
 import { StaffLoginGate } from './components/StaffLoginGate';
 import { RoleSwitchModal } from './components/RoleSwitchModal';
 import { CashierView, type CashierTab } from './components/CashierView';
-import { ManagementViews } from './components/ManagementViews';
+import { ManagementViews, type AdjustIngredientPayload } from './components/ManagementViews';
 import { OperationsViews } from './components/OperationsViews';
 import { ReportsView } from './components/ReportsView';
 import { ConsignmentView } from './components/ConsignmentView';
@@ -239,6 +239,39 @@ export default function App() {
     const q = await getOfflineQueue();
     setPendingSyncCount(q.filter((e) => !e.synced).length);
   }, []);
+
+  // Auto-flush offline queue when device comes back online or every 20s
+  useEffect(() => {
+    if (!hydrated) return;
+    let cancelled = false;
+
+    const tryAutoFlush = async () => {
+      if (cancelled || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+      try {
+        const res = await flushOfflineQueue();
+        await refreshQueueCount();
+        if (res.syncedCount > 0) {
+          toast(`Sync otomatis: ${res.syncedCount} perubahan terkirim.`);
+        }
+      } catch {
+        // Biarkan tetap di antrean untuk percobaan berikutnya
+      }
+    };
+
+    const onOnline = () => {
+      void tryAutoFlush();
+    };
+    window.addEventListener('online', onOnline);
+    const timer = window.setInterval(() => {
+      void tryAutoFlush();
+    }, 20_000);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', onOnline);
+      window.clearInterval(timer);
+    };
+  }, [hydrated, refreshQueueCount, toast]);
 
   // Owner session auto-lock timer
   useEffect(() => {
@@ -1244,6 +1277,7 @@ export default function App() {
   // Management handlers bundle
   const mgmtHandlers = {
     onOpenPriceEditor: (itemId: string) => setPriceEditorItemId(itemId),
+
     onAddIngredient: (p: {
       name: string;
       unit: string;
@@ -1263,7 +1297,80 @@ export default function App() {
         ingredients: [...prev.ingredients, newIng],
         auditLogs: appendAudit(prev, 'create_item', 'Owner', `Tambah bahan baku "${p.name}".`),
       }));
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'ingredients',
+        operation: 'create',
+        role: mode,
+        docId: newIng.id,
+        payload: newIng,
+      }).then(() => refreshQueueCount());
     },
+
+    onAdjustIngredient: (payload: AdjustIngredientPayload) => {
+      const nowIso = new Date().toISOString();
+      const actor = mode === 'owner' ? 'Owner' : activeShift?.cashierName || state.settings.cashierName;
+
+      // 1. Update state lokal + catat stockLogs & auditLogs
+      setState((prev) => {
+        const nextIngredients = prev.ingredients.map((ing) =>
+          ing.id === payload.id
+            ? {
+                ...ing,
+                name: payload.name,
+                sku: payload.sku || ing.sku,
+                unit: payload.unit,
+                stock: payload.nextStock,
+                min_stock: payload.min_stock,
+                avg_cost_per_unit: payload.avg_cost_per_unit,
+                updatedAt: nowIso,
+              }
+            : ing
+        );
+
+        const moveLog: StockLogEntry = {
+          id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          targetType: 'ingredient',
+          targetId: payload.id,
+          targetName: payload.name,
+          unit: payload.unit,
+          direction: payload.deltaQty >= 0 ? 'in' : 'out',
+          reason: 'opname',
+          qtyChange: payload.deltaQty,
+          balanceAfter: payload.nextStock,
+          note: `[${payload.mode.toUpperCase()}] ${payload.reason}`,
+          actor,
+          createdAt: nowIso,
+        };
+
+        return {
+          ...prev,
+          ingredients: nextIngredients,
+          stockLogs: [moveLog, ...prev.stockLogs].slice(0, 500),
+          auditLogs: appendAudit(
+            prev,
+            'update_item',
+            actor,
+            `Koreksi stok "${payload.name}" (${payload.deltaQty >= 0 ? `+${payload.deltaQty}` : payload.deltaQty} ${payload.unit} → ${payload.nextStock} ${payload.unit}). Alasan: ${payload.reason}`
+          ),
+        };
+      });
+
+      // 2. Masukkan ke offline queue / sync Firebase
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'ingredients',
+        operation: 'update',
+        role: mode,
+        docId: payload.id,
+        payload: {
+          ...payload,
+          actor,
+          updatedAt: nowIso,
+        },
+      }).then(() => refreshQueueCount());
+    },
+
     onRestockIngredient: (
       id: string,
       addQty: number,
@@ -1287,7 +1394,26 @@ export default function App() {
           actor: 'Owner',
         })
       );
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'stock_movements',
+        operation: 'create',
+        role: mode,
+        docId: `restock_${Date.now()}_${id}`,
+        payload: {
+          targetType: 'ingredient',
+          targetId: id,
+          addQty,
+          unitCost,
+          note,
+          costMethod,
+          inputUnit,
+          conversionFactor,
+          createdAt: new Date().toISOString(),
+        },
+      }).then(() => refreshQueueCount());
     },
+
     onUpdateIngredientMinStock: (id: string, minStock: number) => {
       setState((prev) => ({
         ...prev,
@@ -1297,6 +1423,7 @@ export default function App() {
         auditLogs: appendAudit(prev, 'update_min_stock', 'Owner', `Ubah min_stock bahan (${minStock}).`),
       }));
     },
+
     onDeleteIngredient: (id: string) => {
       setState((prev) => {
         const target = prev.ingredients.find((i) => i.id === id);
@@ -1312,6 +1439,7 @@ export default function App() {
         };
       });
     },
+
     onSaveFinishedItem: (p: {
       id?: string;
       name: string;
@@ -1365,6 +1493,7 @@ export default function App() {
         };
       });
     },
+
     onRestockFinishedItem: (
       id: string,
       addQty: number,
@@ -1389,6 +1518,7 @@ export default function App() {
         })
       );
     },
+
     onUpdateItemMinStock: (id: string, minStock: number) => {
       setState((prev) => ({
         ...prev,
@@ -1396,6 +1526,7 @@ export default function App() {
         auditLogs: appendAudit(prev, 'update_min_stock', 'Owner', `Ubah min_stock item (${minStock}).`),
       }));
     },
+
     onDeleteItem: (id: string) => {
       setState((prev) => {
         const target = prev.items.find((i) => i.id === id);
@@ -1411,6 +1542,7 @@ export default function App() {
         };
       });
     },
+
     onSaveCategory: (p: { id?: string; name: string; slug: string }) => {
       setState((prev) => {
         if (p.id) {
@@ -1429,6 +1561,7 @@ export default function App() {
         };
       });
     },
+
     onDeleteCategory: (id: string) => {
       setState((prev) => ({
         ...prev,
@@ -1436,6 +1569,7 @@ export default function App() {
         auditLogs: appendAudit(prev, 'delete_category', 'Owner', `Hapus kategori ${id}.`),
       }));
     },
+
     onSaveRecipeItem: (p: {
       id?: string;
       name: string;
@@ -1485,6 +1619,7 @@ export default function App() {
         };
       });
     },
+
     onProduceBatch: (itemId: string, qty: number, note?: string): { ok: boolean; error?: string } => {
       const item = state.items.find((i) => i.id === itemId && i.stock_type === 'recipe');
       if (!item) return { ok: false, error: 'Menu racikan tidak ditemukan.' };
@@ -1556,6 +1691,7 @@ export default function App() {
       });
       return { ok: true };
     },
+
     onSaveBundleItem: (p: {
       id?: string;
       name: string;
@@ -1632,6 +1768,7 @@ export default function App() {
         };
       });
     },
+
     onSavePromo: (p: Omit<AppState['promos'][number], 'id' | 'createdAt'> & { id?: string }) => {
       const nowIso = new Date().toISOString();
       setState((prev) => {
@@ -1651,6 +1788,7 @@ export default function App() {
         };
       });
     },
+
     onTogglePromo: (id: string) => {
       setState((prev) => {
         const nextPromos = prev.promos.map((pr) =>
@@ -1664,6 +1802,7 @@ export default function App() {
         };
       });
     },
+
     onDeletePromo: (id: string) => {
       setState((prev) => {
         const nextPromos = prev.promos.filter((pr) => pr.id !== id);
@@ -1675,6 +1814,7 @@ export default function App() {
         };
       });
     },
+
     onSubmitOpname: (
       entries: {
         targetType: 'ingredient' | 'finished';
@@ -1744,6 +1884,15 @@ export default function App() {
           ),
         };
       });
+
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'stock_opnames',
+        operation: 'create',
+        role: mode,
+        docId: `opn_${Date.now()}`,
+        payload: { entries, createdAt: nowIso },
+      }).then(() => refreshQueueCount());
     },
   };
 
@@ -2014,7 +2163,6 @@ export default function App() {
       const slug = (state.settings.outletName || 'irama-kopi')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-');
-
       if (context === 'reports') {
         const header = [
           'OrderNo',
@@ -2048,7 +2196,6 @@ export default function App() {
         toast('Laporan CSV berhasil diunduh.');
         return;
       }
-
       const payload = {
         app: 'Kasir-In',
         version: 1,
