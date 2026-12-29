@@ -30,7 +30,7 @@ import { clearOfflineQueue, getOfflineQueue, loadAppState, saveAppState } from '
 import {
   flushOfflineQueue,
   queueTenantMutation,
-  subscribeBrandCollection,
+  subscribeTenantCollections,
 } from './lib/firebase';
 import { DEMO_STAFF_CREDENTIALS, updateOwnerPin } from './lib/security';
 import {
@@ -131,6 +131,40 @@ function triggerDownload(filename: string, content: string, mimeType: string) {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+function toMillis(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === 'string') return Date.parse(value) || 0;
+  if (typeof value === 'object' && value !== null) {
+    const maybeTs = value as { toMillis?: () => number; seconds?: number };
+    if (typeof maybeTs.toMillis === 'function') return maybeTs.toMillis();
+    if (typeof maybeTs.seconds === 'number') return maybeTs.seconds * 1000;
+  }
+  return 0;
+}
+
+function mergeById<T extends { id: string }>(
+  localRows: T[],
+  remoteRows: T[],
+  getTime: (row: T) => number,
+  prependNew = false
+): T[] {
+  const remoteMap = new Map(remoteRows.map((r) => [r.id, r]));
+  const merged: T[] = [];
+
+  for (const local of localRows) {
+    const remote = remoteMap.get(local.id);
+    if (!remote) {
+      merged.push(local);
+      continue;
+    }
+    remoteMap.delete(local.id);
+    merged.push(getTime(remote) >= getTime(local) ? { ...local, ...remote } : local);
+  }
+
+  const added = Array.from(remoteMap.values());
+  return prependNew ? [...added, ...merged] : [...merged, ...added];
 }
 
 export default function App() {
@@ -242,47 +276,76 @@ export default function App() {
     setPendingSyncCount(q.filter((e) => !e.synced).length);
   }, []);
 
-  // Sinkronisasi 2 arah: tarik perubahan items dari Firestore ke APK & Web
+  // Sinkronisasi 2 arah semua koleksi utama dari Firestore ke APK & Web
   useEffect(() => {
     if (!hydrated) return;
     const brandSlug = state.settings.tenantId || 'irama-kopi-7f9a2c';
 
-    const unsubItems = subscribeBrandCollection<MenuItem>(
+    return subscribeTenantCollections(
       brandSlug,
-      'items',
-      (remoteItems) => {
-        if (!remoteItems.length) return;
+      (colName, rows) => {
+        if (!rows.length) return;
         setState((prev) => {
-          const remoteMap = new Map(remoteItems.map((r) => [r.id, r]));
-          const merged: MenuItem[] = [];
-
-          for (const local of prev.items) {
-            const remote = remoteMap.get(local.id);
-            if (!remote) {
-              merged.push(local);
-              continue;
-            }
-            const localTime = Date.parse(local.updatedAt || '') || 0;
-            const remoteTime = Date.parse(remote.updatedAt || '') || 0;
-            merged.push(remoteTime >= localTime ? { ...local, ...remote } : local);
-            remoteMap.delete(local.id);
+          if (colName === 'items') {
+            const remote = rows as unknown as MenuItem[];
+            return {
+              ...prev,
+              items: mergeById(prev.items, remote, (r) => toMillis(r.updatedAt), true),
+            };
           }
-
-          for (const added of remoteMap.values()) {
-            merged.unshift(added);
+          if (colName === 'ingredients') {
+            const remote = rows as unknown as AppState['ingredients'];
+            return {
+              ...prev,
+              ingredients: mergeById(prev.ingredients, remote, (r) => toMillis(r.updatedAt)),
+            };
           }
-
-          return { ...prev, items: merged };
+          if (colName === 'transactions') {
+            const remote = rows as unknown as Transaction[];
+            const merged = mergeById(
+              prev.transactions,
+              remote,
+              (r) => toMillis(r.createdAt || r.updatedAt),
+              true
+            )
+              .sort(
+                (a, b) =>
+                  toMillis(b.createdAt || b.updatedAt) - toMillis(a.createdAt || a.updatedAt)
+              )
+              .slice(0, 500);
+            return { ...prev, transactions: merged };
+          }
+          if (colName === 'shifts') {
+            const remote = rows as unknown as AppState['shifts'];
+            const merged = mergeById(
+              prev.shifts,
+              remote,
+              (r) => toMillis(r.closedAt || r.openedAt || r.updatedAt),
+              true
+            ).sort((a, b) => toMillis(b.openedAt) - toMillis(a.openedAt));
+            return { ...prev, shifts: merged };
+          }
+          if (colName === 'categories') {
+            const remote = rows as unknown as AppState['categories'];
+            return {
+              ...prev,
+              categories: mergeById(prev.categories, remote, () => 0),
+            };
+          }
+          if (colName === 'promos') {
+            const remote = rows as unknown as AppState['promos'];
+            return {
+              ...prev,
+              promos: mergeById(prev.promos, remote, (r) => toMillis(r.createdAt), true),
+            };
+          }
+          return prev;
         });
       },
-      (err) => {
-        console.error('[Firestore items listener error]', err);
+      (colName, err) => {
+        console.error(`[Firestore ${colName} listener error]`, err);
       }
     );
-
-    return () => {
-      unsubItems();
-    };
   }, [hydrated, state.settings.tenantId]);
 
   // Auto-flush offline queue when device comes back online or every 20s
@@ -835,6 +898,7 @@ export default function App() {
       stockLogs: [...newStockLogs, ...prev.stockLogs].slice(0, 500),
       orderSequence: prev.orderSequence + 1,
     }));
+
     void queueTenantMutation({
       tenantId: state.settings.tenantId,
       collection: 'transactions',
@@ -843,6 +907,30 @@ export default function App() {
       docId: tx.id,
       payload: tx,
     }).then(() => refreshQueueCount());
+
+    for (const item of nextItems) {
+      if (item.stock_type === 'finished' || item.stock_type === 'recipe') {
+        void queueTenantMutation({
+          tenantId: state.settings.tenantId,
+          collection: 'items',
+          operation: 'update',
+          role: mode,
+          docId: item.id,
+          payload: item,
+        }).then(() => refreshQueueCount());
+      }
+    }
+    for (const ing of nextIngredients) {
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'ingredients',
+        operation: 'update',
+        role: mode,
+        docId: ing.id,
+        payload: ing,
+      }).then(() => refreshQueueCount());
+    }
+
     setCart([]);
     setDiscount(0);
     setTableLabel('');
@@ -954,16 +1042,26 @@ export default function App() {
               );
             }
           });
+          const voidedTx: Transaction = {
+            ...tx,
+            status: 'voided',
+            voidReason: reason,
+            voidedAt: nowIso,
+          };
+          void queueTenantMutation({
+            tenantId: stateRef.current.settings.tenantId,
+            collection: 'transactions',
+            operation: 'update',
+            role: 'owner',
+            docId: tx.id,
+            payload: voidedTx,
+          }).then(() => refreshQueueCount());
           return {
             ...prev,
             items: nextItems,
             ingredients: nextIngredients,
             stockLogs: [...logs, ...prev.stockLogs].slice(0, 500),
-            transactions: prev.transactions.map((t) =>
-              t.id === tx.id
-                ? { ...t, status: 'voided', voidReason: reason, voidedAt: nowIso }
-                : t
-            ),
+            transactions: prev.transactions.map((t) => (t.id === tx.id ? voidedTx : t)),
             auditLogs: appendAudit(
               prev,
               'void_transaction',
@@ -1058,6 +1156,14 @@ export default function App() {
         `Buka shift dengan modal ${formatRupiah(openingCash)}.`
       ),
     }));
+    void queueTenantMutation({
+      tenantId: state.settings.tenantId,
+      collection: 'shifts',
+      operation: 'create',
+      role: mode,
+      docId: newShift.id,
+      payload: newShift,
+    }).then(() => refreshQueueCount());
     toast(`Shift ${cashierName} dibuka.`);
   };
 
@@ -1071,25 +1177,22 @@ export default function App() {
     const diff = actualCash - expectedCash;
     const hasDiff = diff !== 0;
     const nowIso = new Date().toISOString();
+    const closedShift = {
+      ...activeShift,
+      closedAt: nowIso,
+      expectedCash,
+      actualCash,
+      cashDiff: diff,
+      diffReason: hasDiff ? diffReason?.trim() : undefined,
+      diffApprovedByOwner: false,
+      needsReview: hasDiff,
+      reviewStatus: hasDiff ? ('SELISIH / PERLU REVIEW' as const) : ('OK' as const),
+      note,
+      status: 'closed' as const,
+    };
     setState((prev) => ({
       ...prev,
-      shifts: prev.shifts.map((s) =>
-        s.id === activeShift.id
-          ? {
-              ...s,
-              closedAt: nowIso,
-              expectedCash,
-              actualCash,
-              cashDiff: diff,
-              diffReason: hasDiff ? diffReason?.trim() : undefined,
-              diffApprovedByOwner: false,
-              needsReview: hasDiff,
-              reviewStatus: hasDiff ? 'SELISIH / PERLU REVIEW' : 'OK',
-              note,
-              status: 'closed',
-            }
-          : s
-      ),
+      shifts: prev.shifts.map((s) => (s.id === activeShift.id ? closedShift : s)),
       auditLogs: appendAudit(
         prev,
         hasDiff ? 'shift_close_with_diff' : 'shift_close',
@@ -1101,6 +1204,14 @@ export default function App() {
         }`
       ),
     }));
+    void queueTenantMutation({
+      tenantId: state.settings.tenantId,
+      collection: 'shifts',
+      operation: 'update',
+      role: mode,
+      docId: closedShift.id,
+      payload: closedShift,
+    }).then(() => refreshQueueCount());
     toast(
       hasDiff
         ? 'Shift ditutup (SELISIH / PERLU REVIEW). Notifikasi dikirim ke Owner.'
@@ -1136,20 +1247,20 @@ export default function App() {
   const handleMarkShiftReviewed = (shiftId: string) => {
     if (mode !== 'owner') return;
     const nowIso = new Date().toISOString();
+    const existing = state.shifts.find((s) => s.id === shiftId);
+    const updatedShift = existing
+      ? {
+          ...existing,
+          needsReview: false,
+          diffApprovedByOwner: true,
+          reviewStatus: 'SUDAH DIREVIEW' as const,
+          reviewedAt: nowIso,
+          reviewedBy: 'Owner',
+        }
+      : null;
     setState((prev) => ({
       ...prev,
-      shifts: prev.shifts.map((s) =>
-        s.id === shiftId
-          ? {
-              ...s,
-              needsReview: false,
-              diffApprovedByOwner: true,
-              reviewStatus: 'SUDAH DIREVIEW',
-              reviewedAt: nowIso,
-              reviewedBy: 'Owner',
-            }
-          : s
-      ),
+      shifts: prev.shifts.map((s) => (s.id === shiftId && updatedShift ? updatedShift : s)),
       auditLogs: appendAudit(
         prev,
         'shift_diff_reviewed',
@@ -1157,6 +1268,16 @@ export default function App() {
         `Owner telah mereview selisih kas shift ${shiftId}.`
       ),
     }));
+    if (updatedShift) {
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'shifts',
+        operation: 'update',
+        role: 'owner',
+        docId: shiftId,
+        payload: updatedShift,
+      }).then(() => refreshQueueCount());
+    }
   };
 
   const handleRecordShiftReimbursement = (payload: {
@@ -1624,22 +1745,31 @@ export default function App() {
       }).then(() => refreshQueueCount());
     },
     onSaveCategory: (p: { id?: string; name: string; slug: string }) => {
+      const id = p.id || `cat_${Date.now()}`;
+      const isUpdate = Boolean(p.id);
+      const doc = { id, name: p.name, slug: p.slug };
       setState((prev) => {
         if (p.id) {
           return {
             ...prev,
-            categories: prev.categories.map((c) =>
-              c.id === p.id ? { ...c, name: p.name, slug: p.slug } : c
-            ),
+            categories: prev.categories.map((c) => (c.id === p.id ? doc : c)),
             auditLogs: appendAudit(prev, 'update_category', 'Owner', `Edit kategori "${p.name}".`),
           };
         }
         return {
           ...prev,
-          categories: [...prev.categories, { id: `cat_${Date.now()}`, name: p.name, slug: p.slug }],
+          categories: [...prev.categories, doc],
           auditLogs: appendAudit(prev, 'create_category', 'Owner', `Tambah kategori "${p.name}".`),
         };
       });
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'categories',
+        operation: isUpdate ? 'update' : 'create',
+        role: mode,
+        docId: id,
+        payload: doc,
+      }).then(() => refreshQueueCount());
     },
     onDeleteCategory: (id: string) => {
       setState((prev) => ({
@@ -1647,6 +1777,14 @@ export default function App() {
         categories: prev.categories.filter((c) => c.id !== id),
         auditLogs: appendAudit(prev, 'delete_category', 'Owner', `Hapus kategori ${id}.`),
       }));
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'categories',
+        operation: 'delete',
+        role: mode,
+        docId: id,
+        payload: { id, deletedAt: new Date().toISOString() },
+      }).then(() => refreshQueueCount());
     },
     onSaveRecipeItem: (p: {
       id?: string;
@@ -1892,10 +2030,13 @@ export default function App() {
     },
     onSavePromo: (p: Omit<AppState['promos'][number], 'id' | 'createdAt'> & { id?: string }) => {
       const nowIso = new Date().toISOString();
+      const docId = p.id || `promo_${Date.now()}`;
+      const isUpdate = Boolean(p.id);
+      const doc = { ...p, id: docId, createdAt: nowIso };
       setState((prev) => {
         const nextPromos = p.id
           ? prev.promos.map((pr) => (pr.id === p.id ? { ...pr, ...p } : pr))
-          : [{ ...p, id: `promo_${Date.now()}`, createdAt: nowIso }, ...prev.promos];
+          : [doc, ...prev.promos];
         setCart((curr) => recomputeCart(curr, channel, prev.items, nextPromos));
         return {
           ...prev,
@@ -1908,8 +2049,17 @@ export default function App() {
           ),
         };
       });
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'promos',
+        operation: isUpdate ? 'update' : 'create',
+        role: mode,
+        docId,
+        payload: doc,
+      }).then(() => refreshQueueCount());
     },
     onTogglePromo: (id: string) => {
+      const current = state.promos.find((pr) => pr.id === id);
       setState((prev) => {
         const nextPromos = prev.promos.map((pr) =>
           pr.id === id ? { ...pr, active: !pr.active } : pr
@@ -1921,6 +2071,16 @@ export default function App() {
           auditLogs: appendAudit(prev, 'update_promo', 'Owner', `Toggle status promo ${id}.`),
         };
       });
+      if (current) {
+        void queueTenantMutation({
+          tenantId: state.settings.tenantId,
+          collection: 'promos',
+          operation: 'update',
+          role: mode,
+          docId: id,
+          payload: { ...current, active: !current.active },
+        }).then(() => refreshQueueCount());
+      }
     },
     onDeletePromo: (id: string) => {
       setState((prev) => {
@@ -1932,6 +2092,14 @@ export default function App() {
           auditLogs: appendAudit(prev, 'delete_promo', 'Owner', `Hapus promo ${id}.`),
         };
       });
+      void queueTenantMutation({
+        tenantId: state.settings.tenantId,
+        collection: 'promos',
+        operation: 'delete',
+        role: mode,
+        docId: id,
+        payload: { id, deletedAt: new Date().toISOString() },
+      }).then(() => refreshQueueCount());
     },
     onSubmitOpname: (
       entries: {
@@ -2250,21 +2418,17 @@ export default function App() {
     return result.syncedCount;
   };
 
-  // Sidebar quick action: Refresh / Sync
+  // Sidebar quick action: Flush queue & refresh queue counter (tidak menimpa state dengan cache lama)
   const handleRefreshData = useCallback(async () => {
     if (isRefreshing) return;
     setIsRefreshing(true);
     try {
       const result = await flushOfflineQueue();
-      const saved = await loadAppState();
-      if (saved) {
-        setState(normalizeLoadedState(saved));
-      }
       await refreshQueueCount();
       toast(
         result.syncedCount > 0
           ? `Sync selesai (${result.syncedCount} data terkirim).`
-          : 'Data lokal sudah diperbarui.'
+          : 'Data tersinkron dengan listener aktif.'
       );
     } catch {
       toast('Gagal menyegarkan data.');
