@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownCircle,
@@ -121,6 +121,11 @@ const ACCENT_PRESETS = [
   { label: 'Crimson', color: '#7F1D1D' },
   { label: 'Teal', color: '#0F766E' },
   { label: 'Slate', color: '#334155' },
+  { label: 'Matcha Slate', color: '#2D4F43' },
+  { label: 'Mocha Clay', color: '#6E4E3E' },
+  { label: 'Obsidian', color: '#1F2421' },
+  { label: 'Terracotta', color: '#9C4A38' },
+  { label: 'Indigo Mist', color: '#2B3A55' },
 ];
 
 const BG_PRESETS = [
@@ -128,6 +133,10 @@ const BG_PRESETS = [
   { label: 'Hangat', color: '#FAF8F5' },
   { label: 'Sejuk', color: '#F1F5F9' },
   { label: 'Putih', color: '#FFFFFF' },
+  { label: 'Alabaster', color: '#FAF9F6' },
+  { label: 'Oat Milk', color: '#F3EFEA' },
+  { label: 'Stone Fog', color: '#ECEFED' },
+  { label: 'Linen Mist', color: '#F4F1EC' },
 ];
 
 const REIMB_METHOD_LABELS: Record<ReimbursementMethod, string> = {
@@ -209,12 +218,36 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
   const [shiftTolInput, setShiftTolInput] = useState('');
   const [taxNameInput, setTaxNameInput] = useState(state.settings.taxName || 'PB1');
   const [taxRateInput, setTaxRateInput] = useState('');
-
   const [oldPin, setOldPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [pinMsg, setPinMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [syncing, setSyncing] = useState(false);
+
+  // Theme draft state for live preview before saving
+  const savedAccent = (state.settings.themeAccent || '#1B4332').toUpperCase();
+  const savedBg = (state.settings.themeBg || '#F6F7F5').toUpperCase();
+  const [draftAccent, setDraftAccent] = useState(savedAccent);
+  const [draftBg, setDraftBg] = useState(savedBg);
+
+  useEffect(() => {
+    setDraftAccent(savedAccent);
+    setDraftBg(savedBg);
+  }, [savedAccent, savedBg]);
+
+  useEffect(() => {
+    if (route !== 'settings') return;
+    const root = document.documentElement.style;
+    root.setProperty('--app-accent', draftAccent);
+    root.setProperty('--app-bg', draftBg);
+    return () => {
+      root.setProperty('--app-accent', savedAccent);
+      root.setProperty('--app-bg', savedBg);
+    };
+  }, [route, draftAccent, draftBg, savedAccent, savedBg]);
+
+  const hasThemeChanges =
+    draftAccent.toUpperCase() !== savedAccent || draftBg.toUpperCase() !== savedBg;
 
   // Operational reset double-confirmation modal state
   const [resetModalOpen, setResetModalOpen] = useState(false);
@@ -228,11 +261,11 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
   const [reimbMethod, setReimbMethod] = useState<ReimbursementMethod>('tunai');
   const [reimbNote, setReimbNote] = useState('');
   const [reimbMarkReviewed, setReimbMarkReviewed] = useState(false);
+
   const activeReimbShift = useMemo(
     () => (reimbShiftId ? state.shifts.find((sh) => sh.id === reimbShiftId) || null : null),
     [reimbShiftId, state.shifts]
   );
-
   const activeShift = state.shifts.find((s) => s.status === 'open') || null;
   const activeStaffNames = state.staff.filter((s) => s.active).map((s) => s.name);
 
@@ -279,12 +312,10 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
     () => state.supplierPurchases.filter((p) => isDateInRange(p.createdAt, purFrom, purTo)),
     [state.supplierPurchases, purFrom, purTo]
   );
-
   const filteredFinance = useMemo(
     () => state.financeEntries.filter((f) => isDateInRange(f.createdAt, finFrom, finTo)),
     [state.financeEntries, finFrom, finTo]
   );
-
   const totalIncome = filteredFinance
     .filter((e) => e.type === 'income')
     .reduce((s, e) => s + e.amount, 0);
@@ -344,7 +375,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
               Bandingkan harga lama dan harga baru; HPP otomatis menyesuaikan ({state.settings.costMethod === 'latest' ? 'Harga Baru' : 'Moving Average'}).
             </p>
           </div>
-
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -385,7 +415,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
               <Truck className="w-4 h-4 text-accent" />
               <span>Catat Pembelian Baru</span>
             </div>
-
             <div className="grid sm:grid-cols-3 gap-3">
               <div>
                 <label className="block font-semibold mb-1">Nama Supplier</label>
@@ -448,7 +477,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </div>
               </div>
             </div>
-
             {selectedPurTarget && (() => {
               const activePurUnit = purUnit || selectedPurTarget.unit;
               const unitOptions = getPurchaseUnitOptions(selectedPurTarget.unit);
@@ -471,7 +499,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
               const showConv =
                 activePurUnit.toLowerCase() !== selectedPurTarget.unit.toLowerCase() ||
                 convFactor !== 1;
-
               return (
                 <>
                   <div className="grid sm:grid-cols-2 lg:grid-cols-6 gap-3">
@@ -566,7 +593,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                       </select>
                     </div>
                   </div>
-
                   {showConv && (
                     <div className="p-2.5 rounded-xl bg-[#FAFBFA] border border-[#E4E6E2] flex flex-wrap items-center justify-between gap-2 text-[12px]">
                       <span className="text-[#565E59]">
@@ -587,7 +613,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                       </div>
                     </div>
                   )}
-
                   <div className="p-3.5 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] flex flex-wrap items-center justify-between gap-2 tabular-nums">
                     <div>
                       <span className="text-[#565E59] text-[12px]">Total Pembelian: </span>
@@ -634,7 +659,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </>
               );
             })()}
-
             <div className="grid sm:grid-cols-2 gap-3 items-center">
               <input
                 value={purNote}
@@ -653,7 +677,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 />
               </label>
             </div>
-
             {purReceipt && (
               <div className="flex items-center gap-3">
                 <img
@@ -671,7 +694,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </button>
               </div>
             )}
-
             <div className="flex flex-wrap gap-3 text-[12px]">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
@@ -694,7 +716,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </label>
               )}
             </div>
-
             <button
               type="submit"
               className="min-h-[42px] px-5 rounded-xl bg-accent text-white font-bold"
@@ -822,7 +843,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
               />
             </div>
           </div>
-
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
               <div className="text-[12px] text-[#565E59]">Total Pemasukan</div>
@@ -843,7 +863,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
               </div>
             </div>
           </div>
-
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -887,7 +906,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 <span>Pengeluaran</span>
               </button>
             </div>
-
             <div className="grid sm:grid-cols-4 gap-3">
               <div>
                 <label className="block font-semibold mb-1">Nominal (Rp)</label>
@@ -935,7 +953,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 />
               </div>
             </div>
-
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="flex flex-wrap items-center gap-3">
                 <label className="flex items-center gap-2 cursor-pointer text-[13px] font-medium">
@@ -951,7 +968,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                     {!activeShift && <span className="text-[#991B1B]">(Shift tutup)</span>}
                   </span>
                 </label>
-
                 <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-dashed border-[#CBD0C8] bg-[#F6F7F5] cursor-pointer text-[12px] font-semibold">
                   <Camera className="w-4 h-4 text-accent" />
                   <span>{finReceipt ? 'Struk Terlampir' : 'Upload Nota'}</span>
@@ -963,7 +979,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   />
                 </label>
               </div>
-
               <button
                 type="submit"
                 className="min-h-[40px] px-5 rounded-xl bg-accent text-white font-bold"
@@ -989,7 +1004,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
               </div>
             )}
           </form>
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E4E6E2] font-bold text-[14px]">
               Mutasi Keuangan ({filteredFinance.length})
@@ -1049,355 +1063,350 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
           (s) => s.status === 'closed' && s.needsReview
         );
         return (
-        <>
-          <div>
-            <h1 className="text-[20px] font-bold text-[#141715]">Manajemen Shift & Rekonsiliasi</h1>
-            <p className="text-[13px] text-[#565E59]">
-              Tutup shift dengan selisih kas tidak diblokir PIN Owner; wajib isi alasan selisih dan otomatis ditandai untuk review Owner.
-            </p>
-          </div>
-
-          {pendingReviewShifts.length > 0 && (
-            <div className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-4 flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#991B1B]">
-              <div className="flex items-center gap-2 font-semibold">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>
-                  {pendingReviewShifts.length} shift ditutup dengan selisih kas (SELISIH / PERLU REVIEW).
-                </span>
-              </div>
-              {mode !== 'owner' && (
-                <span className="text-[11px]">Menunggu review oleh Owner.</span>
-              )}
+          <>
+            <div>
+              <h1 className="text-[20px] font-bold text-[#141715]">Manajemen Shift & Rekonsiliasi</h1>
+              <p className="text-[13px] text-[#565E59]">
+                Tutup shift dengan selisih kas tidak diblokir PIN Owner; wajib isi alasan selisih dan otomatis ditandai untuk review Owner.
+              </p>
             </div>
-          )}
-
-          {!activeShift ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!openCashier.trim()) return;
-                onOpenShift(openCashier.trim(), parseCurrencyInput(openCashInput));
-                setOpenCashInput('');
-                flash('Shift baru dibuka.');
-              }}
-              className="bg-white rounded-2xl border border-[#E4E6E2] p-5 max-w-md space-y-3 text-[13px]"
-            >
-              <h3 className="font-bold text-[16px]">Buka Shift Baru</h3>
-              <div>
-                <label className="block font-semibold mb-1">Nama Kasir / Petugas</label>
-                <input
-                  required
-                  list="staff-shift-list"
-                  value={openCashier}
-                  onChange={(e) => setOpenCashier(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                />
-                <datalist id="staff-shift-list">
-                  {activeStaffNames.map((n) => (
-                    <option key={n} value={n} />
-                  ))}
-                </datalist>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Modal Kas Awal (Rp)</label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={openCashInput}
-                  onChange={(e) => setOpenCashInput(formatThousandsInput(e.target.value))}
-                  placeholder="0"
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
-                />
-              </div>
-              <button
-                type="submit"
-                className="w-full min-h-[42px] rounded-xl bg-accent text-white font-bold"
-              >
-                Buka Shift
-              </button>
-            </form>
-          ) : (
-            <div className="grid md:grid-cols-2 gap-4">
-              <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-2.5 text-[13px] tabular-nums">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-[15px]">Shift Aktif</span>
-                  <span className="px-2 py-0.5 rounded bg-[#DCFCE7] text-[#166534] text-[11px] font-bold">
-                    BERJALAN
+            {pendingReviewShifts.length > 0 && (
+              <div className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-4 flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#991B1B]">
+                <div className="flex items-center gap-2 font-semibold">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>
+                    {pendingReviewShifts.length} shift ditutup dengan selisih kas (SELISIH / PERLU REVIEW).
                   </span>
                 </div>
-                <div className="text-[12px] text-[#565E59]">
-                  Kasir: <strong className="text-[#141715]">{activeShift.cashierName}</strong> · Mulai{' '}
-                  {formatDateTime(activeShift.openedAt)}
-                </div>
-                <div className="border-t border-[#E4E6E2] pt-2.5 space-y-1.5">
-                  <div className="flex justify-between">
-                    <span className="text-[#565E59]">Modal Awal</span>
-                    <span className="font-semibold">{formatRupiah(activeShift.openingCash)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#565E59]">Penjualan Tunai</span>
-                    <span className="font-semibold text-[#166534]">
-                      +{formatRupiah(shiftStats.cashSales)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#565E59]">Kas Masuk (Cash Drawer)</span>
-                    <span className="font-semibold text-[#166534]">
-                      +{formatRupiah(shiftStats.cashIn)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#565E59]">Kas Keluar (Cash Drawer)</span>
-                    <span className="font-semibold text-[#991B1B]">
-                      -{formatRupiah(shiftStats.cashOut)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between pt-2 border-t border-[#E4E6E2] text-[15px]">
-                    <span className="font-bold">Saldo Seharusnya</span>
-                    <span className="font-bold text-accent">
-                      {formatRupiah(shiftStats.expectedCash)}
-                    </span>
-                  </div>
-                </div>
+                {mode !== 'owner' && (
+                  <span className="text-[11px]">Menunggu review oleh Owner.</span>
+                )}
               </div>
-
+            )}
+            {!activeShift ? (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (closeCashInput.trim() === '') return;
-                  const actual = parseCurrencyInput(closeCashInput);
-                  const diff = actual - shiftStats.expectedCash;
-                  if (diff !== 0 && !closeDiffReason.trim()) return;
-                  onRequestCloseShift(
-                    actual,
-                    closeNote.trim(),
-                    diff !== 0 ? closeDiffReason.trim() : undefined
-                  );
-                  setCloseCashInput('');
-                  setCloseDiffReason('');
-                  setCloseNote('');
+                  if (!openCashier.trim()) return;
+                  onOpenShift(openCashier.trim(), parseCurrencyInput(openCashInput));
+                  setOpenCashInput('');
+                  flash('Shift baru dibuka.');
                 }}
-                className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-3 text-[13px]"
+                className="bg-white rounded-2xl border border-[#E4E6E2] p-5 max-w-md space-y-3 text-[13px]"
               >
-                <h3 className="font-bold text-[15px]">Tutup Shift & Hitung Kas</h3>
+                <h3 className="font-bold text-[16px]">Buka Shift Baru</h3>
                 <div>
-                  <label className="block font-semibold mb-1">Uang Fisik di Laci (Rp)</label>
+                  <label className="block font-semibold mb-1">Nama Kasir / Petugas</label>
                   <input
                     required
+                    list="staff-shift-list"
+                    value={openCashier}
+                    onChange={(e) => setOpenCashier(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+                  />
+                  <datalist id="staff-shift-list">
+                    {activeStaffNames.map((n) => (
+                      <option key={n} value={n} />
+                    ))}
+                  </datalist>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Modal Kas Awal (Rp)</label>
+                  <input
                     type="text"
                     inputMode="numeric"
-                    value={closeCashInput}
-                    onChange={(e) => setCloseCashInput(formatThousandsInput(e.target.value))}
+                    value={openCashInput}
+                    onChange={(e) => setOpenCashInput(formatThousandsInput(e.target.value))}
                     placeholder="0"
-                    className="w-full h-11 px-3 rounded-xl border border-[#D4D8D1] font-bold tabular-nums text-[15px]"
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
                   />
                 </div>
-                {closeCashInput.trim() !== '' && (() => {
-                  const diff = parseCurrencyInput(closeCashInput) - shiftStats.expectedCash;
-                  const hasDiff = diff !== 0;
-                  return (
-                    <>
-                      <div
-                        className={`p-3 rounded-xl border text-[12px] tabular-nums ${
-                          hasDiff
-                            ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
-                            : 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
-                        }`}
-                      >
-                        <div className="font-bold">
-                          Selisih: {diff > 0 ? '+' : ''}
-                          {formatRupiah(diff)}
-                        </div>
-                        {hasDiff ? (
-                          <div className="mt-0.5 flex items-center gap-1">
-                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                            <span>
-                              Wajib isi alasan selisih. Status shift akan ditandai SELISIH / PERLU REVIEW untuk Owner.
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="mt-0.5">Kas sesuai.</div>
-                        )}
-                      </div>
-                      {hasDiff && (
-                        <div>
-                          <label className="block font-semibold mb-1 text-[#991B1B]">
-                            Alasan Selisih Kas (Wajib)
-                          </label>
-                          <textarea
-                            required
-                            rows={2}
-                            value={closeDiffReason}
-                            onChange={(e) => setCloseDiffReason(e.target.value)}
-                            placeholder="Contoh: salah kembalian, uang receh belum masuk, atau biaya tak tercatat"
-                            className="w-full p-2.5 rounded-xl border border-[#FCA5A5] bg-white text-[13px] outline-none"
-                          />
-                        </div>
-                      )}
-                    </>
-                  );
-                })()}
-                <input
-                  value={closeNote}
-                  onChange={(e) => setCloseNote(e.target.value)}
-                  placeholder="Catatan penutupan (opsional)"
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                />
                 <button
                   type="submit"
-                  disabled={
-                    closeCashInput.trim() === '' ||
-                    (parseCurrencyInput(closeCashInput) - shiftStats.expectedCash !== 0 &&
-                      !closeDiffReason.trim())
-                  }
-                  className="w-full min-h-[42px] rounded-xl bg-accent text-white font-bold disabled:opacity-45 disabled:cursor-not-allowed"
+                  className="w-full min-h-[42px] rounded-xl bg-accent text-white font-bold"
                 >
-                  Tutup Shift
+                  Buka Shift
                 </button>
               </form>
-            </div>
-          )}
-
-          <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
-            <div className="px-4 py-3 border-b border-[#E4E6E2] font-bold text-[14px]">
-              Riwayat Shift
-            </div>
-            <div className="divide-y divide-[#E4E6E2] text-[13px]">
-              {state.shifts.map((s) => {
-                const diffVal = s.cashDiff || 0;
-                const hasVariance = s.status === 'closed' && diffVal !== 0;
-                const reimbList = s.reimbursements || [];
-                const totalReplaced = reimbList.reduce((sum, r) => sum + r.amount, 0);
-                const absDiff = Math.abs(diffVal);
-                const remainingDiff = Math.max(0, absDiff - totalReplaced);
-                const methodSummary =
-                  reimbList.length > 0
-                    ? Array.from(new Set(reimbList.map((r) => REIMB_METHOD_LABELS[r.method]))).join(', ')
-                    : '-';
-                const statusBadge =
-                  s.status === 'open'
-                    ? { label: 'AKTIF', cls: 'bg-[#DCFCE7] text-[#166534]' }
-                    : s.needsReview
-                      ? { label: 'SELISIH / PERLU REVIEW', cls: 'bg-[#FEE2E2] text-[#991B1B]' }
-                      : diffVal !== 0
-                        ? { label: 'SUDAH DIREVIEW', cls: 'bg-[#EEF0EC] text-[#1B4332]' }
-                        : { label: 'OK', cls: 'bg-[#DCFCE7] text-[#166534]' };
-                return (
-                  <div key={s.id} className="px-4 py-3 space-y-2.5">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-semibold flex items-center gap-2 flex-wrap">
-                          <span>{s.cashierName}</span>
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${statusBadge.cls}`}>
-                            {statusBadge.label}
-                          </span>
-                        </div>
-                        <div className="text-[12px] text-[#565E59] tabular-nums">
-                          Buka {formatDateTime(s.openedAt)}
-                          {s.closedAt ? ` · Tutup ${formatDateTime(s.closedAt)}` : ''}
-                        </div>
-                        {s.diffReason && (
-                          <div className="text-[12px] text-[#991B1B] mt-0.5">
-                            Alasan selisih: {s.diffReason}
-                          </div>
-                        )}
-                        {s.reviewedAt && (
-                          <div className="text-[11px] text-[#565E59]">
-                            Direview {s.reviewedBy || 'Owner'} · {formatDateTime(s.reviewedAt)}
-                          </div>
-                        )}
-                      </div>
-                      <div className="text-right tabular-nums flex flex-col items-end gap-1.5">
-                        <div className="text-[12px] text-[#565E59]">
-                          Modal {formatRupiah(s.openingCash)}
-                        </div>
-                        {s.status === 'closed' && (
-                          <div
-                            className={`font-bold text-[12px] ${
-                              diffVal === 0 ? 'text-[#166534]' : 'text-[#991B1B]'
-                            }`}
-                          >
-                            Selisih {diffVal > 0 ? '+' : ''}
-                            {formatRupiah(diffVal)}
-                          </div>
-                        )}
-                        {mode === 'owner' && s.status === 'closed' && (
-                          <div className="flex flex-wrap justify-end gap-1.5">
-                            {hasVariance && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setReimbShiftId(s.id);
-                                  setReimbAmountInput('');
-                                  setReimbMethod('tunai');
-                                  setReimbNote('');
-                                  setReimbMarkReviewed(false);
-                                }}
-                                className="h-8 px-2.5 rounded-lg border border-accent bg-white text-accent text-[11px] font-semibold hover:bg-[#EBF3EE] cursor-pointer"
-                              >
-                                Catat Penggantian Kasir
-                              </button>
-                            )}
-                            {s.needsReview && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onMarkShiftReviewed(s.id);
-                                  flash('Shift ditandai sudah direview.');
-                                }}
-                                className="h-8 px-2.5 rounded-lg bg-accent text-white text-[11px] font-semibold cursor-pointer"
-                              >
-                                Tandai Sudah Direview
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {hasVariance && (
-                      <div className="rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] px-3 py-2.5 grid grid-cols-3 gap-2 text-[12px] tabular-nums">
-                        <div>
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#565E59]">
-                            Nominal Diganti
-                          </div>
-                          <div className="font-bold text-[#141715] mt-0.5">
-                            {formatRupiah(totalReplaced)}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#565E59]">
-                            Metode
-                          </div>
-                          <div className="font-semibold text-[#141715] mt-0.5 truncate">
-                            {methodSummary}
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#565E59]">
-                            Sisa Selisih
-                          </div>
-                          <div
-                            className={`font-bold mt-0.5 ${
-                              remainingDiff === 0 ? 'text-[#166534]' : 'text-[#991B1B]'
-                            }`}
-                          >
-                            {remainingDiff === 0 ? 'Rp0 (Lunas)' : formatRupiah(remainingDiff)}
-                          </div>
-                        </div>
-                      </div>
-                    )}
+            ) : (
+              <div className="grid md:grid-cols-2 gap-4">
+                <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-2.5 text-[13px] tabular-nums">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[15px]">Shift Aktif</span>
+                    <span className="px-2 py-0.5 rounded bg-[#DCFCE7] text-[#166534] text-[11px] font-bold">
+                      BERJALAN
+                    </span>
                   </div>
-                );
-              })}
-              {state.shifts.length === 0 && (
-                <div className="px-4 py-8 text-center text-[#565E59] text-[13px]">
-                  Belum ada riwayat shift.
+                  <div className="text-[12px] text-[#565E59]">
+                    Kasir: <strong className="text-[#141715]">{activeShift.cashierName}</strong> · Mulai{' '}
+                    {formatDateTime(activeShift.openedAt)}
+                  </div>
+                  <div className="border-t border-[#E4E6E2] pt-2.5 space-y-1.5">
+                    <div className="flex justify-between">
+                      <span className="text-[#565E59]">Modal Awal</span>
+                      <span className="font-semibold">{formatRupiah(activeShift.openingCash)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#565E59]">Penjualan Tunai</span>
+                      <span className="font-semibold text-[#166534]">
+                        +{formatRupiah(shiftStats.cashSales)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#565E59]">Kas Masuk (Cash Drawer)</span>
+                      <span className="font-semibold text-[#166534]">
+                        +{formatRupiah(shiftStats.cashIn)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#565E59]">Kas Keluar (Cash Drawer)</span>
+                      <span className="font-semibold text-[#991B1B]">
+                        -{formatRupiah(shiftStats.cashOut)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between pt-2 border-t border-[#E4E6E2] text-[15px]">
+                      <span className="font-bold">Saldo Seharusnya</span>
+                      <span className="font-bold text-accent">
+                        {formatRupiah(shiftStats.expectedCash)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-              )}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (closeCashInput.trim() === '') return;
+                    const actual = parseCurrencyInput(closeCashInput);
+                    const diff = actual - shiftStats.expectedCash;
+                    if (diff !== 0 && !closeDiffReason.trim()) return;
+                    onRequestCloseShift(
+                      actual,
+                      closeNote.trim(),
+                      diff !== 0 ? closeDiffReason.trim() : undefined
+                    );
+                    setCloseCashInput('');
+                    setCloseDiffReason('');
+                    setCloseNote('');
+                  }}
+                  className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-3 text-[13px]"
+                >
+                  <h3 className="font-bold text-[15px]">Tutup Shift & Hitung Kas</h3>
+                  <div>
+                    <label className="block font-semibold mb-1">Uang Fisik di Laci (Rp)</label>
+                    <input
+                      required
+                      type="text"
+                      inputMode="numeric"
+                      value={closeCashInput}
+                      onChange={(e) => setCloseCashInput(formatThousandsInput(e.target.value))}
+                      placeholder="0"
+                      className="w-full h-11 px-3 rounded-xl border border-[#D4D8D1] font-bold tabular-nums text-[15px]"
+                    />
+                  </div>
+                  {closeCashInput.trim() !== '' && (() => {
+                    const diff = parseCurrencyInput(closeCashInput) - shiftStats.expectedCash;
+                    const hasDiff = diff !== 0;
+                    return (
+                      <>
+                        <div
+                          className={`p-3 rounded-xl border text-[12px] tabular-nums ${
+                            hasDiff
+                              ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                              : 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
+                          }`}
+                        >
+                          <div className="font-bold">
+                            Selisih: {diff > 0 ? '+' : ''}
+                            {formatRupiah(diff)}
+                          </div>
+                          {hasDiff ? (
+                            <div className="mt-0.5 flex items-center gap-1">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                Wajib isi alasan selisih. Status shift akan ditandai SELISIH / PERLU REVIEW untuk Owner.
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="mt-0.5">Kas sesuai.</div>
+                          )}
+                        </div>
+                        {hasDiff && (
+                          <div>
+                            <label className="block font-semibold mb-1 text-[#991B1B]">
+                              Alasan Selisih Kas (Wajib)
+                            </label>
+                            <textarea
+                              required
+                              rows={2}
+                              value={closeDiffReason}
+                              onChange={(e) => setCloseDiffReason(e.target.value)}
+                              placeholder="Contoh: salah kembalian, uang receh belum masuk, atau biaya tak tercatat"
+                              className="w-full p-2.5 rounded-xl border border-[#FCA5A5] bg-white text-[13px] outline-none"
+                            />
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                  <input
+                    value={closeNote}
+                    onChange={(e) => setCloseNote(e.target.value)}
+                    placeholder="Catatan penutupan (opsional)"
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={
+                      closeCashInput.trim() === '' ||
+                      (parseCurrencyInput(closeCashInput) - shiftStats.expectedCash !== 0 &&
+                        !closeDiffReason.trim())
+                    }
+                    className="w-full min-h-[42px] rounded-xl bg-accent text-white font-bold disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    Tutup Shift
+                  </button>
+                </form>
+              </div>
+            )}
+            <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
+              <div className="px-4 py-3 border-b border-[#E4E6E2] font-bold text-[14px]">
+                Riwayat Shift
+              </div>
+              <div className="divide-y divide-[#E4E6E2] text-[13px]">
+                {state.shifts.map((s) => {
+                  const diffVal = s.cashDiff || 0;
+                  const hasVariance = s.status === 'closed' && diffVal !== 0;
+                  const reimbList = s.reimbursements || [];
+                  const totalReplaced = reimbList.reduce((sum, r) => sum + r.amount, 0);
+                  const absDiff = Math.abs(diffVal);
+                  const remainingDiff = Math.max(0, absDiff - totalReplaced);
+                  const methodSummary =
+                    reimbList.length > 0
+                      ? Array.from(new Set(reimbList.map((r) => REIMB_METHOD_LABELS[r.method]))).join(', ')
+                      : '-';
+                  const statusBadge =
+                    s.status === 'open'
+                      ? { label: 'AKTIF', cls: 'bg-[#DCFCE7] text-[#166534]' }
+                      : s.needsReview
+                        ? { label: 'SELISIH / PERLU REVIEW', cls: 'bg-[#FEE2E2] text-[#991B1B]' }
+                        : diffVal !== 0
+                          ? { label: 'SUDAH DIREVIEW', cls: 'bg-[#EEF0EC] text-[#1B4332]' }
+                          : { label: 'OK', cls: 'bg-[#DCFCE7] text-[#166534]' };
+                  return (
+                    <div key={s.id} className="px-4 py-3 space-y-2.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold flex items-center gap-2 flex-wrap">
+                            <span>{s.cashierName}</span>
+                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${statusBadge.cls}`}>
+                              {statusBadge.label}
+                            </span>
+                          </div>
+                          <div className="text-[12px] text-[#565E59] tabular-nums">
+                            Buka {formatDateTime(s.openedAt)}
+                            {s.closedAt ? ` · Tutup ${formatDateTime(s.closedAt)}` : ''}
+                          </div>
+                          {s.diffReason && (
+                            <div className="text-[12px] text-[#991B1B] mt-0.5">
+                              Alasan selisih: {s.diffReason}
+                            </div>
+                          )}
+                          {s.reviewedAt && (
+                            <div className="text-[11px] text-[#565E59]">
+                              Direview {s.reviewedBy || 'Owner'} · {formatDateTime(s.reviewedAt)}
+                            </div>
+                          )}
+                        </div>
+                        <div className="text-right tabular-nums flex flex-col items-end gap-1.5">
+                          <div className="text-[12px] text-[#565E59]">
+                            Modal {formatRupiah(s.openingCash)}
+                          </div>
+                          {s.status === 'closed' && (
+                            <div
+                              className={`font-bold text-[12px] ${
+                                diffVal === 0 ? 'text-[#166534]' : 'text-[#991B1B]'
+                              }`}
+                            >
+                              Selisih {diffVal > 0 ? '+' : ''}
+                              {formatRupiah(diffVal)}
+                            </div>
+                          )}
+                          {mode === 'owner' && s.status === 'closed' && (
+                            <div className="flex flex-wrap justify-end gap-1.5">
+                              {hasVariance && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReimbShiftId(s.id);
+                                    setReimbAmountInput('');
+                                    setReimbMethod('tunai');
+                                    setReimbNote('');
+                                    setReimbMarkReviewed(false);
+                                  }}
+                                  className="h-8 px-2.5 rounded-lg border border-accent bg-white text-accent text-[11px] font-semibold hover:bg-[#EBF3EE] cursor-pointer"
+                                >
+                                  Catat Penggantian Kasir
+                                </button>
+                              )}
+                              {s.needsReview && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onMarkShiftReviewed(s.id);
+                                    flash('Shift ditandai sudah direview.');
+                                  }}
+                                  className="h-8 px-2.5 rounded-lg bg-accent text-white text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Tandai Sudah Direview
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      {hasVariance && (
+                        <div className="rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] px-3 py-2.5 grid grid-cols-3 gap-2 text-[12px] tabular-nums">
+                          <div>
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#565E59]">
+                              Nominal Diganti
+                            </div>
+                            <div className="font-bold text-[#141715] mt-0.5">
+                              {formatRupiah(totalReplaced)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#565E59]">
+                              Metode
+                            </div>
+                            <div className="font-semibold text-[#141715] mt-0.5 truncate">
+                              {methodSummary}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#565E59]">
+                              Sisa Selisih
+                            </div>
+                            <div
+                              className={`font-bold mt-0.5 ${
+                                remainingDiff === 0 ? 'text-[#166534]' : 'text-[#991B1B]'
+                              }`}
+                            >
+                              {remainingDiff === 0 ? 'Rp0 (Lunas)' : formatRupiah(remainingDiff)}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {state.shifts.length === 0 && (
+                  <div className="px-4 py-8 text-center text-[#565E59] text-[13px]">
+                    Belum ada riwayat shift.
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        </>
+          </>
         );
       })()}
 
@@ -1503,13 +1512,19 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
             </div>
           </div>
 
-          {/* Logo, Theme Color & Background */}
+          {/* Logo, Theme Color & Background (with Live Preview + Save/Cancel) */}
           <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-4 text-[13px]">
-            <div className="flex items-center gap-2 font-bold text-[15px]">
-              <Palette className="w-4 h-4 text-accent" />
-              <span>Logo Outlet, Warna & Background</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold text-[15px]">
+                <Palette className="w-4 h-4 text-accent" />
+                <span>Logo Outlet, Warna & Background</span>
+              </div>
+              {hasThemeChanges && (
+                <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#FEF3C7] text-[#92400E]">
+                  Mode Preview Aktif (Belum Tersimpan)
+                </span>
+              )}
             </div>
-
             <div className="grid md:grid-cols-3 gap-4 items-start">
               {/* Logo */}
               <div className="space-y-2">
@@ -1567,9 +1582,9 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                     <button
                       key={p.color}
                       type="button"
-                      onClick={() => onUpdateSettings({ themeAccent: p.color })}
-                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold ${
-                        state.settings.themeAccent === p.color
+                      onClick={() => setDraftAccent(p.color)}
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                        draftAccent.toUpperCase() === p.color
                           ? 'border-[#141715] bg-[#F6F7F5]'
                           : 'border-[#E4E6E2]'
                       }`}
@@ -1583,8 +1598,8 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   ))}
                   <input
                     type="color"
-                    value={state.settings.themeAccent}
-                    onChange={(e) => onUpdateSettings({ themeAccent: e.target.value })}
+                    value={draftAccent}
+                    onChange={(e) => setDraftAccent(e.target.value.toUpperCase())}
                     className="w-9 h-8 rounded border border-[#D4D8D1] cursor-pointer"
                     title="Pilih warna bebas"
                   />
@@ -1599,9 +1614,9 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                     <button
                       key={p.color}
                       type="button"
-                      onClick={() => onUpdateSettings({ themeBg: p.color })}
-                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold ${
-                        state.settings.themeBg === p.color
+                      onClick={() => setDraftBg(p.color)}
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                        draftBg.toUpperCase() === p.color
                           ? 'border-[#141715] bg-white'
                           : 'border-[#E4E6E2]'
                       }`}
@@ -1615,12 +1630,47 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   ))}
                   <input
                     type="color"
-                    value={state.settings.themeBg}
-                    onChange={(e) => onUpdateSettings({ themeBg: e.target.value })}
+                    value={draftBg}
+                    onChange={(e) => setDraftBg(e.target.value.toUpperCase())}
                     className="w-9 h-8 rounded border border-[#D4D8D1] cursor-pointer"
                     title="Pilih warna background bebas"
                   />
                 </div>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-[#E4E6E2] flex flex-wrap items-center justify-between gap-3 text-[12px]">
+              <div className="text-[#565E59] tabular-nums">
+                Preview: Aksen <strong className="text-[#141715]">{draftAccent}</strong> · Background{' '}
+                <strong className="text-[#141715]">{draftBg}</strong>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!hasThemeChanges}
+                  onClick={() => {
+                    setDraftAccent(savedAccent);
+                    setDraftBg(savedBg);
+                    flash('Preview tema dibatalkan.');
+                  }}
+                  className="h-9 px-3.5 rounded-xl border border-[#D4D8D1] bg-white text-[#141715] font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  Batal Preview
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasThemeChanges}
+                  onClick={() => {
+                    onUpdateSettings({
+                      themeAccent: draftAccent,
+                      themeBg: draftBg,
+                    });
+                    flash('Tema warna & background tersimpan.');
+                  }}
+                  className="h-9 px-4 rounded-xl bg-accent text-white font-bold disabled:opacity-40 cursor-pointer"
+                >
+                  Simpan Tampilan
+                </button>
               </div>
             </div>
           </div>
@@ -1656,7 +1706,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
             className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-4 text-[13px]"
           >
             <h3 className="font-bold text-[15px]">Profil Outlet, Metode HPP & Pajak</h3>
-
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-semibold mb-1">Nama Outlet</label>
@@ -1691,7 +1740,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
               />
             </div>
-
             <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-[#E4E6E2]">
               <div>
                 <label className="block font-semibold mb-1">Penyesuaian HPP Saat Restok</label>
@@ -1722,7 +1770,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </select>
               </div>
             </div>
-
             {/* Pajak */}
             <div className="p-3.5 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] space-y-3">
               <div className="flex items-center justify-between">
@@ -1776,7 +1823,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </div>
               </div>
             </div>
-
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-semibold mb-1">Target Margin Default (%)</label>
@@ -1807,7 +1853,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </span>
               </div>
             </div>
-
             <button
               type="submit"
               className="min-h-[40px] px-5 rounded-xl bg-accent text-white font-bold"
@@ -1882,7 +1927,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 Perbarui PIN
               </button>
             </form>
-
             <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-3 text-[13px] flex flex-col justify-between">
               <div className="space-y-2">
                 <div className="flex items-center gap-2 font-bold text-[15px]">
@@ -2009,7 +2053,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 <span>Unduh Backup JSON</span>
               </button>
             </div>
-
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[12px]">
               <div className="p-3 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2]">
                 <div className="text-[#565E59]">Transaksi</div>
@@ -2036,7 +2079,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </div>
               </div>
             </div>
-
             <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4 flex flex-wrap items-center justify-between gap-4">
               <div className="space-y-1 max-w-xl">
                 <div className="flex items-center gap-1.5 font-bold text-[14px] text-[#991B1B]">
@@ -2110,7 +2152,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </p>
               </div>
             </div>
-
             <div className="grid sm:grid-cols-2 gap-2.5 text-[12px]">
               <div className="rounded-xl bg-[#FEF2F2] border border-[#FECACA] p-3 space-y-1">
                 <div className="font-bold text-[#991B1B]">Akan Dihapus:</div>
@@ -2135,7 +2176,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </ul>
               </div>
             </div>
-
             {/* Optional ingredient stock reset */}
             <div className="rounded-xl border border-[#E4E6E2] bg-[#FAFBFA] p-3 space-y-2.5">
               <label className="flex items-start gap-2.5 cursor-pointer">
@@ -2152,7 +2192,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   </span>
                 </span>
               </label>
-
               {resetIngredientStock && (
                 <div className="flex flex-wrap gap-2 pl-6">
                   <label className="flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer px-3 py-1.5 rounded-lg border border-[#D4D8D1] bg-white">
@@ -2178,7 +2217,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </div>
               )}
             </div>
-
             <div className="space-y-1.5">
               <label className="block text-[12px] font-semibold text-[#141715]">
                 Ketik <span className="px-1.5 py-0.5 rounded bg-[#FEE2E2] text-[#991B1B] font-mono">HAPUS</span> untuk mengonfirmasi:
@@ -2192,7 +2230,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] font-mono text-[13px] focus:outline-none focus:border-[#DC2626]"
               />
             </div>
-
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
@@ -2260,7 +2297,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   {activeReimbShift.cashierName} · Tutup {formatDateTime(activeReimbShift.closedAt || activeReimbShift.openedAt)}
                 </p>
               </div>
-
               <div className="grid grid-cols-3 gap-2 p-3 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] text-[12px] tabular-nums">
                 <div>
                   <div className="text-[#565E59]">Selisih</div>
@@ -2277,7 +2313,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   </div>
                 </div>
               </div>
-
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="font-semibold">Nominal Diganti (Rp)</label>
@@ -2309,7 +2344,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   </div>
                 )}
               </div>
-
               <div>
                 <label className="block font-semibold mb-1">Metode Penggantian</label>
                 <select
@@ -2323,7 +2357,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   <option value="lainnya">Lainnya</option>
                 </select>
               </div>
-
               <div>
                 <label className="block font-semibold mb-1">Catatan (opsional)</label>
                 <input
@@ -2334,7 +2367,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
                 />
               </div>
-
               {activeReimbShift.needsReview && (
                 <label className="flex items-center gap-2 text-[12px] cursor-pointer">
                   <input
@@ -2346,7 +2378,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   <span>Sekaligus tandai shift ini sudah direview</span>
                 </label>
               )}
-
               {existingList.length > 0 && (
                 <div className="border-t border-[#E4E6E2] pt-2.5 space-y-1.5">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-[#565E59]">
@@ -2366,7 +2397,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   </div>
                 </div>
               )}
-
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
@@ -2404,3 +2434,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
     </div>
   );
 };
+```[cite: 7]
+
+Selamat istirahat—kalau nanti mau sekalian men-sync `themeAccent` & `themeBg` ke Firestore antar-perangkat, tinggal kabari.
