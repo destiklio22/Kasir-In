@@ -28,6 +28,7 @@ import type {
 import { createInitialState, normalizeLoadedState } from './lib/seed';
 import { clearOfflineQueue, getOfflineQueue, loadAppState, saveAppState } from './lib/db';
 import {
+  DEFAULT_BRAND_SLUG,
   flushOfflineQueue,
   queueTenantMutation,
   subscribeTenantCollections,
@@ -177,13 +178,11 @@ export default function App() {
   const [cashierTab, setCashierTab] = useState<CashierTab>('pos');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-  // Active cashier POS state
   const [channel, setChannel] = useState<SalesChannel>('offline');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [tableLabel, setTableLabel] = useState('');
   const [discount, setDiscount] = useState(0);
 
-  // Modals & UI status
   const [priceEditorItemId, setPriceEditorItemId] = useState<string | null>(null);
   const [printTx, setPrintTx] = useState<Transaction | null>(null);
   const [printStation, setPrintStation] = useState<PrintStation>('customer');
@@ -201,6 +200,14 @@ export default function App() {
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
 
+  const brandSlug = useMemo(() => {
+    const urlBrand =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('brand')?.trim()
+        : '';
+    return urlBrand || state.settings.tenantId || DEFAULT_BRAND_SLUG;
+  }, [state.settings.tenantId]);
+
   const toast = useCallback((msg: string) => {
     setToastMsg(msg);
     window.setTimeout(() => {
@@ -208,13 +215,21 @@ export default function App() {
     }, 2600);
   }, []);
 
-  // Load persisted IndexedDB state on mount
   useEffect(() => {
     let mounted = true;
     (async () => {
       const saved = await loadAppState();
       if (mounted && saved) {
-        setState(normalizeLoadedState(saved));
+        const normalized = normalizeLoadedState(saved);
+        const urlBrand =
+          typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search).get('brand')?.trim()
+            : '';
+        setState(
+          urlBrand
+            ? { ...normalized, settings: { ...normalized.settings, tenantId: urlBrand } }
+            : normalized
+        );
       }
       const q = await getOfflineQueue();
       if (mounted) {
@@ -227,20 +242,17 @@ export default function App() {
     };
   }, []);
 
-  // Save state whenever hydrated & changed
   useEffect(() => {
     if (!hydrated) return;
     void saveAppState(state);
   }, [state, hydrated]);
 
-  // Apply custom theme CSS variables live
   useEffect(() => {
     const root = document.documentElement.style;
     root.setProperty('--app-accent', state.settings.themeAccent || '#1b4332');
     root.setProperty('--app-bg', state.settings.themeBg || '#f6f7f5');
   }, [state.settings.themeAccent, state.settings.themeBg]);
 
-  // Logged-in staff session (in-memory only, validated via hashed access code gate)
   const sessionStaff = useMemo(() => {
     if (!sessionStaffId) return null;
     return state.staff.find((s) => s.id === sessionStaffId && s.active) || null;
@@ -255,7 +267,6 @@ export default function App() {
     [state.staff, switchTargetStaffId]
   );
 
-  // Keep active staff valid when staff list changes
   const activeStaff = useMemo(() => {
     if (sessionStaff) return sessionStaff;
     const activeList = state.staff.filter((s) => s.active);
@@ -270,16 +281,13 @@ export default function App() {
     );
   }, [sessionStaff, state.staff, activeStaffId, state.settings.cashierName]);
 
-  // Refresh pending queue counter
   const refreshQueueCount = useCallback(async () => {
     const q = await getOfflineQueue();
     setPendingSyncCount(q.filter((e) => !e.synced).length);
   }, []);
 
-  // Sinkronisasi 2 arah semua koleksi utama dari Firestore ke APK & Web
   useEffect(() => {
     if (!hydrated) return;
-    const brandSlug = state.settings.tenantId || 'irama-kopi-7f9a2c';
 
     return subscribeTenantCollections(
       brandSlug,
@@ -339,6 +347,26 @@ export default function App() {
               promos: mergeById(prev.promos, remote, (r) => toMillis(r.createdAt), true),
             };
           }
+          if (colName === 'supplierPurchases') {
+            const remote = rows as unknown as AppState['supplierPurchases'];
+            const merged = mergeById(
+              prev.supplierPurchases,
+              remote,
+              (r) => toMillis(r.createdAt),
+              true
+            ).sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+            return { ...prev, supplierPurchases: merged };
+          }
+          if (colName === 'financeEntries') {
+            const remote = rows as unknown as AppState['financeEntries'];
+            const merged = mergeById(
+              prev.financeEntries,
+              remote,
+              (r) => toMillis(r.createdAt),
+              true
+            ).sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+            return { ...prev, financeEntries: merged };
+          }
           return prev;
         });
       },
@@ -346,9 +374,8 @@ export default function App() {
         console.error(`[Firestore ${colName} listener error]`, err);
       }
     );
-  }, [hydrated, state.settings.tenantId]);
+  }, [hydrated, brandSlug]);
 
-  // Auto-flush offline queue when device comes back online or every 20s
   useEffect(() => {
     if (!hydrated) return;
     let cancelled = false;
@@ -361,7 +388,6 @@ export default function App() {
           toast(`Sync otomatis: ${res.syncedCount} perubahan terkirim.`);
         }
       } catch {
-        // Biarkan tetap di antrean untuk percobaan berikutnya
       }
     };
     const onOnline = () => {
@@ -378,7 +404,6 @@ export default function App() {
     };
   }, [hydrated, refreshQueueCount, toast]);
 
-  // Owner session auto-lock timer
   useEffect(() => {
     if (mode !== 'owner') {
       setAutoLockSecondsLeft(null);
@@ -424,7 +449,6 @@ export default function App() {
     };
   }, [mode, state.settings.ownerAutoLockMinutes, toast]);
 
-  // Re-price active cart when channel, items, or promos change
   const recomputeCart = useCallback(
     (sourceCart: CartItem[], ch: SalesChannel, items: MenuItem[], promos: AppState['promos']) => {
       return sourceCart.map((c) => {
@@ -470,7 +494,6 @@ export default function App() {
     [state.shifts]
   );
 
-  // Navigation with Owner PIN gate
   const requestOwnerUnlock = useCallback(
     (targetRoute: SidebarRoute = 'mgmt_items') => {
       setPinRequest({
@@ -572,7 +595,6 @@ export default function App() {
     }
   };
 
-  // Cart handlers
   const handleAddToCart = (item: MenuItem, modifiers: ItemModifiers = {}, qty = 1) => {
     const eff = resolveEffectivePrice(item, channel, state.promos);
     const key = makeCartKey(item.id, modifiers);
@@ -674,7 +696,6 @@ export default function App() {
     toast(`Melanjutkan order "${bill.label}".`);
   };
 
-  // Checkout (handles finished, recipe batch-first/raw, and bundle decomposition + snapshots)
   const handleCheckout = (payload: {
     tableOrQueue: string;
     discount: number;
@@ -900,7 +921,7 @@ export default function App() {
     }));
 
     void queueTenantMutation({
-      tenantId: state.settings.tenantId,
+      tenantId: brandSlug,
       collection: 'transactions',
       operation: 'create',
       role: mode,
@@ -911,7 +932,7 @@ export default function App() {
     for (const item of nextItems) {
       if (item.stock_type === 'finished' || item.stock_type === 'recipe') {
         void queueTenantMutation({
-          tenantId: state.settings.tenantId,
+          tenantId: brandSlug,
           collection: 'items',
           operation: 'update',
           role: mode,
@@ -922,7 +943,7 @@ export default function App() {
     }
     for (const ing of nextIngredients) {
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'ingredients',
         operation: 'update',
         role: mode,
@@ -939,7 +960,6 @@ export default function App() {
     toast(`Transaksi ${orderNo} selesai.`);
   };
 
-  // Void always requires Owner PIN
   const handleRequestVoid = (tx: Transaction, reason: string) => {
     setPinRequest({
       title: `Otorisasi Void ${tx.orderNo}`,
@@ -1049,7 +1069,7 @@ export default function App() {
             voidedAt: nowIso,
           };
           void queueTenantMutation({
-            tenantId: stateRef.current.settings.tenantId,
+            tenantId: brandSlug,
             collection: 'transactions',
             operation: 'update',
             role: 'owner',
@@ -1075,7 +1095,6 @@ export default function App() {
     });
   };
 
-  // Unified 4-channel pricing + per-item taxMode save
   const handleUpdateMenuPricing = (
     itemId: string,
     offlinePrice: number,
@@ -1111,7 +1130,7 @@ export default function App() {
     }));
     setCart((prev) => recomputeCart(prev, channel, updatedItems, state.promos));
     void queueTenantMutation({
-      tenantId: state.settings.tenantId,
+      tenantId: brandSlug,
       collection: 'items',
       operation: 'update',
       role: 'owner',
@@ -1125,7 +1144,7 @@ export default function App() {
       }) as unknown as Record<string, unknown>,
     }).then(() => refreshQueueCount());
     void queueTenantMutation({
-      tenantId: state.settings.tenantId,
+      tenantId: brandSlug,
       collection: 'pricing_changes',
       operation: 'update',
       role: 'owner',
@@ -1136,7 +1155,6 @@ export default function App() {
     return { ok: true };
   };
 
-  // Shift open / close
   const handleOpenShift = (cashierName: string, openingCash: number) => {
     const newShift = {
       id: `shift_${Date.now()}`,
@@ -1157,7 +1175,7 @@ export default function App() {
       ),
     }));
     void queueTenantMutation({
-      tenantId: state.settings.tenantId,
+      tenantId: brandSlug,
       collection: 'shifts',
       operation: 'create',
       role: mode,
@@ -1205,7 +1223,7 @@ export default function App() {
       ),
     }));
     void queueTenantMutation({
-      tenantId: state.settings.tenantId,
+      tenantId: brandSlug,
       collection: 'shifts',
       operation: 'update',
       role: mode,
@@ -1270,7 +1288,7 @@ export default function App() {
     }));
     if (updatedShift) {
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'shifts',
         operation: 'update',
         role: 'owner',
@@ -1347,7 +1365,6 @@ export default function App() {
     toast('Penggantian kasir berhasil dicatat.');
   };
 
-  // Finance & Cash Drawer helper
   const handleAddFinanceEntry = (payload: {
     type: 'income' | 'expense';
     amount: number;
@@ -1402,9 +1419,16 @@ export default function App() {
         )} (${payload.category})${cmId ? ' [Cash Drawer]' : ''}.`
       ),
     }));
+    void queueTenantMutation({
+      tenantId: brandSlug,
+      collection: 'financeEntries',
+      operation: 'create',
+      role: mode,
+      docId: newEntry.id,
+      payload: newEntry,
+    }).then(() => refreshQueueCount());
   };
 
-  // Supplier Purchase
   const handleAddPurchase = (payload: {
     supplierName: string;
     targetType: 'ingredient' | 'finished';
@@ -1423,29 +1447,75 @@ export default function App() {
     const actor =
       payload.staffName?.trim() ||
       (mode === 'owner' ? 'Owner' : activeShift?.cashierName || state.settings.cashierName);
-    setState((prev) =>
-      applyStockPurchase(prev, {
-        source: 'supplier',
-        targetType: payload.targetType,
-        targetId: payload.targetId,
-        inputQty: payload.qty,
-        inputUnit: payload.inputUnit,
-        conversionFactor: payload.conversionFactor,
-        inputUnitPrice: payload.unitPrice,
-        costMethod: payload.costMethod,
-        supplierName: payload.supplierName,
-        receiptImage: payload.receiptImage,
-        staffName: payload.staffName,
-        note: payload.note,
-        recordFinance: payload.recordFinance,
-        includeInCashDrawer: payload.includeInCashDrawer,
-        activeShiftId: activeShift?.id || null,
-        actor,
-      })
-    );
+    const nextState = applyStockPurchase(stateRef.current, {
+      source: 'supplier',
+      targetType: payload.targetType,
+      targetId: payload.targetId,
+      inputQty: payload.qty,
+      inputUnit: payload.inputUnit,
+      conversionFactor: payload.conversionFactor,
+      inputUnitPrice: payload.unitPrice,
+      costMethod: payload.costMethod,
+      supplierName: payload.supplierName,
+      receiptImage: payload.receiptImage,
+      staffName: payload.staffName,
+      note: payload.note,
+      recordFinance: payload.recordFinance,
+      includeInCashDrawer: payload.includeInCashDrawer,
+      activeShiftId: activeShift?.id || null,
+      actor,
+    });
+    setState(nextState);
+
+    const latestPurchase = nextState.supplierPurchases[0];
+    if (latestPurchase) {
+      void queueTenantMutation({
+        tenantId: brandSlug,
+        collection: 'supplierPurchases',
+        operation: 'create',
+        role: mode,
+        docId: latestPurchase.id,
+        payload: latestPurchase,
+      }).then(() => refreshQueueCount());
+    }
+    if (payload.recordFinance && nextState.financeEntries[0]) {
+      const latestFinance = nextState.financeEntries[0];
+      void queueTenantMutation({
+        tenantId: brandSlug,
+        collection: 'financeEntries',
+        operation: 'create',
+        role: mode,
+        docId: latestFinance.id,
+        payload: latestFinance,
+      }).then(() => refreshQueueCount());
+    }
+    if (payload.targetType === 'ingredient') {
+      const updatedIng = nextState.ingredients.find((i) => i.id === payload.targetId);
+      if (updatedIng) {
+        void queueTenantMutation({
+          tenantId: brandSlug,
+          collection: 'ingredients',
+          operation: 'update',
+          role: mode,
+          docId: updatedIng.id,
+          payload: updatedIng,
+        }).then(() => refreshQueueCount());
+      }
+    } else {
+      const updatedItem = nextState.items.find((i) => i.id === payload.targetId);
+      if (updatedItem) {
+        void queueTenantMutation({
+          tenantId: brandSlug,
+          collection: 'items',
+          operation: 'update',
+          role: mode,
+          docId: updatedItem.id,
+          payload: updatedItem,
+        }).then(() => refreshQueueCount());
+      }
+    }
   };
 
-  // Management handlers bundle
   const mgmtHandlers = {
     onOpenPriceEditor: (itemId: string) => setPriceEditorItemId(itemId),
     onAddIngredient: (p: {
@@ -1468,7 +1538,7 @@ export default function App() {
         auditLogs: appendAudit(prev, 'create_item', 'Owner', `Tambah bahan baku "${p.name}".`),
       }));
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'ingredients',
         operation: 'create',
         role: mode,
@@ -1478,7 +1548,8 @@ export default function App() {
     },
     onAdjustIngredient: (payload: AdjustIngredientPayload) => {
       const nowIso = new Date().toISOString();
-      const actor = mode === 'owner' ? 'Owner' : activeShift?.cashierName || state.settings.cashierName;
+      const actor =
+        mode === 'owner' ? 'Owner' : activeShift?.cashierName || state.settings.cashierName;
       setState((prev) => {
         const nextIngredients = prev.ingredients.map((ing) =>
           ing.id === payload.id
@@ -1521,7 +1592,7 @@ export default function App() {
         };
       });
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'ingredients',
         operation: 'update',
         role: mode,
@@ -1557,7 +1628,7 @@ export default function App() {
         })
       );
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'stock_movements',
         operation: 'create',
         role: mode,
@@ -1581,7 +1652,12 @@ export default function App() {
         ingredients: prev.ingredients.map((i) =>
           i.id === id ? { ...i, min_stock: minStock } : i
         ),
-        auditLogs: appendAudit(prev, 'update_min_stock', 'Owner', `Ubah min_stock bahan (${minStock}).`),
+        auditLogs: appendAudit(
+          prev,
+          'update_min_stock',
+          'Owner',
+          `Ubah min_stock bahan (${minStock}).`
+        ),
       }));
     },
     onDeleteIngredient: (id: string) => {
@@ -1663,7 +1739,7 @@ export default function App() {
       });
 
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'items',
         operation: isUpdate ? 'update' : 'create',
         role: mode,
@@ -1696,7 +1772,7 @@ export default function App() {
         })
       );
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'stock_movements',
         operation: 'create',
         role: mode,
@@ -1736,7 +1812,7 @@ export default function App() {
         };
       });
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'items',
         operation: 'delete',
         role: mode,
@@ -1763,7 +1839,7 @@ export default function App() {
         };
       });
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'categories',
         operation: isUpdate ? 'update' : 'create',
         role: mode,
@@ -1778,7 +1854,7 @@ export default function App() {
         auditLogs: appendAudit(prev, 'delete_category', 'Owner', `Hapus kategori ${id}.`),
       }));
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'categories',
         operation: 'delete',
         role: mode,
@@ -1846,7 +1922,7 @@ export default function App() {
       });
 
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'items',
         operation: isUpdate ? 'update' : 'create',
         role: mode,
@@ -2020,7 +2096,7 @@ export default function App() {
       });
 
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'items',
         operation: isUpdate ? 'update' : 'create',
         role: mode,
@@ -2050,7 +2126,7 @@ export default function App() {
         };
       });
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'promos',
         operation: isUpdate ? 'update' : 'create',
         role: mode,
@@ -2073,7 +2149,7 @@ export default function App() {
       });
       if (current) {
         void queueTenantMutation({
-          tenantId: state.settings.tenantId,
+          tenantId: brandSlug,
           collection: 'promos',
           operation: 'update',
           role: mode,
@@ -2093,7 +2169,7 @@ export default function App() {
         };
       });
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'promos',
         operation: 'delete',
         role: mode,
@@ -2171,7 +2247,7 @@ export default function App() {
         };
       });
       void queueTenantMutation({
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         collection: 'stock_opnames',
         operation: 'create',
         role: mode,
@@ -2185,7 +2261,12 @@ export default function App() {
     setState((prev) => ({
       ...prev,
       settings: { ...prev.settings, ...patch },
-      auditLogs: appendAudit(prev, 'update_settings', 'Owner', 'Pengaturan outlet/printer diperbarui.'),
+      auditLogs: appendAudit(
+        prev,
+        'update_settings',
+        'Owner',
+        'Pengaturan outlet/printer diperbarui.'
+      ),
     }));
   };
 
@@ -2223,7 +2304,6 @@ export default function App() {
     }));
   };
 
-  // Staff & RBAC CRUD
   const handleSaveStaff = (payload: Omit<StaffMember, 'id' | 'createdAt'> & { id?: string }) => {
     const nowIso = new Date().toISOString();
     setState((prev) => {
@@ -2268,7 +2348,6 @@ export default function App() {
     });
   };
 
-  // Consignment (Titip Barang) CRUD
   const handleSaveConsignment = (payload: {
     id?: string;
     consignorName: string;
@@ -2281,7 +2360,8 @@ export default function App() {
     note: string;
   }) => {
     const nowIso = new Date().toISOString();
-    const actor = mode === 'owner' ? 'Owner' : activeShift?.cashierName || state.settings.cashierName;
+    const actor =
+      mode === 'owner' ? 'Owner' : activeShift?.cashierName || state.settings.cashierName;
     setState((prev) => {
       const created: ConsignmentRecord = {
         id: `cns_${Date.now()}`,
@@ -2324,12 +2404,19 @@ export default function App() {
     includeInCashDrawer: boolean;
   }) => {
     const nowIso = new Date().toISOString();
-    const actor = mode === 'owner' ? 'Owner' : activeShift?.cashierName || state.settings.cashierName;
+    const actor =
+      mode === 'owner' ? 'Owner' : activeShift?.cashierName || state.settings.cashierName;
     setState((prev) => {
       const target = prev.consignments.find((c) => c.id === payload.id);
       if (!target) return prev;
-      const nextSold = Math.min(target.qtyInitial - target.qtyReturned, target.qtySold + payload.qtySoldAdd);
-      const nextRet = Math.min(target.qtyInitial - nextSold, target.qtyReturned + payload.qtyReturnedAdd);
+      const nextSold = Math.min(
+        target.qtyInitial - target.qtyReturned,
+        target.qtySold + payload.qtySoldAdd
+      );
+      const nextRet = Math.min(
+        target.qtyInitial - nextSold,
+        target.qtyReturned + payload.qtyReturnedAdd
+      );
       const nextPaid = target.paidAmount + payload.payAmount;
       const remainQty = Math.max(0, target.qtyInitial - nextSold - nextRet);
       const totalDue = nextSold * target.unitCost;
@@ -2418,7 +2505,6 @@ export default function App() {
     return result.syncedCount;
   };
 
-  // Sidebar quick action: Flush queue & refresh queue counter (tidak menimpa state dengan cache lama)
   const handleRefreshData = useCallback(async () => {
     if (isRefreshing) return;
     setIsRefreshing(true);
@@ -2437,7 +2523,6 @@ export default function App() {
     }
   }, [isRefreshing, refreshQueueCount, toast]);
 
-  // Sidebar quick action: Export (CSV reports / JSON backup)
   const handleExportData = useCallback(
     (context: 'reports' | 'settings' | 'all') => {
       const stamp = new Date().toISOString().slice(0, 10);
@@ -2473,7 +2558,11 @@ export default function App() {
             t.status,
           ].join(',')
         );
-        triggerDownload(`${slug}-laporan-${stamp}.csv`, [header, ...rows].join('\n'), 'text/csv;charset=utf-8;');
+        triggerDownload(
+          `${slug}-laporan-${stamp}.csv`,
+          [header, ...rows].join('\n'),
+          'text/csv;charset=utf-8;'
+        );
         toast('Laporan CSV berhasil diunduh.');
         return;
       }
@@ -2481,7 +2570,7 @@ export default function App() {
         app: 'Kasir-In',
         version: 1,
         exportedAt: new Date().toISOString(),
-        tenantId: state.settings.tenantId,
+        tenantId: brandSlug,
         outletName: state.settings.outletName,
         data: state,
       };
@@ -2492,7 +2581,7 @@ export default function App() {
       );
       toast('Backup JSON berhasil diunduh.');
     },
-    [state, toast]
+    [state, brandSlug, toast]
   );
 
   const handleClearDemoCodes = () => {
@@ -2665,7 +2754,10 @@ export default function App() {
           cashierName={
             isPreviewLocked
               ? 'Preview Terkunci'
-              : sessionStaff?.name || activeStaff?.name || activeShift?.cashierName || state.settings.cashierName
+              : sessionStaff?.name ||
+                activeStaff?.name ||
+                activeShift?.cashierName ||
+                state.settings.cashierName
           }
           staffRoleLabel={isPreviewLocked ? 'Read-Only' : sessionStaff?.role || activeStaff?.role}
           allowedRoutes={
@@ -2691,7 +2783,6 @@ export default function App() {
       </div>
 
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top App Bar */}
         <header className="sticky top-0 z-20 h-14 bg-white border-b border-[#E4E6E2] px-3 lg:px-6 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -2742,9 +2833,7 @@ export default function App() {
                 </option>
               ))}
               <option value="__owner__">Owner (PIN)</option>
-              {!isPreviewLocked && (
-                <option value="__logout__">Kunci / Keluar Sesi</option>
-              )}
+              {!isPreviewLocked && <option value="__logout__">Kunci / Keluar Sesi</option>}
             </select>
 
             <button
@@ -2772,7 +2861,6 @@ export default function App() {
           </div>
         </header>
 
-        {/* Owner Shift Variance Notification Banner */}
         {mode === 'owner' && shiftReviewCount > 0 && activeRoute !== 'shift' && (
           <div className="bg-[#FEF2F2] border-b border-[#FECACA] px-4 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#991B1B]">
             <div className="flex items-center gap-2 font-semibold">
@@ -2791,7 +2879,6 @@ export default function App() {
           </div>
         )}
 
-        {/* Active Route Content */}
         <main
           aria-hidden={isPreviewLocked}
           inert={isPreviewLocked}
@@ -2918,14 +3005,12 @@ export default function App() {
         </main>
       </div>
 
-      {/* Global Toast */}
       {toastMsg && (
         <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[90] bg-[#141715] text-white px-4 py-2.5 rounded-xl text-[13px] font-semibold shadow-xl pointer-events-none">
           {toastMsg}
         </div>
       )}
 
-      {/* Unified 4-Channel Price Editor */}
       <PriceEditorModal
         itemId={priceEditorItemId}
         items={state.items}
@@ -2942,7 +3027,6 @@ export default function App() {
         onSave={handleUpdateMenuPricing}
       />
 
-      {/* Owner PIN Modal */}
       <PinModal
         open={Boolean(pinRequest)}
         title={pinRequest?.title || 'PIN Owner'}
@@ -2977,7 +3061,6 @@ export default function App() {
         }
       />
 
-      {/* Preview / Read-Only Lock Login Overlay */}
       {isPreviewLocked && !pinRequest && !switchTargetStaff && (
         <StaffLoginGate
           outletName={state.settings.outletName}
@@ -3002,7 +3085,6 @@ export default function App() {
         />
       )}
 
-      {/* Top-Right Role Switch Verification Modal */}
       <RoleSwitchModal
         open={Boolean(switchTargetStaff)}
         targetStaff={switchTargetStaff}
@@ -3031,7 +3113,6 @@ export default function App() {
         }}
       />
 
-      {/* 3-Station Thermal Receipt Preview & RawBT */}
       <ThermalPrintModal
         open={Boolean(printTx)}
         transaction={printTx}
