@@ -2434,6 +2434,3 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
     </div>
   );
 };
-```[cite: 7]
-
-Selamat istirahat—kalau nanti mau sekalian men-sync `themeAccent` & `themeBg` ke Firestore antar-perangkat, tinggal kabari.
