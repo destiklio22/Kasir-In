@@ -1,19 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { KeyRound, Lock, ShieldCheck, UserCheck } from 'lucide-react';
 import type { StaffMember } from '../lib/types';
-import { verifyStaffAccessCode } from '../lib/security';
+import {
+  getStaffGateLockSeconds,
+  verifyStaffCodeForMember,
+} from '../lib/security';
 
 interface StaffLoginGateProps {
   outletName: string;
   logoDataUrl?: string;
   staff: StaffMember[];
+  demoModeEnabled?: boolean;
   onStaffAuthenticated: (staff: StaffMember) => void;
   onFailedAttempt?: (staffName: string, attemptsLeft: number, locked: boolean) => void;
   onRequestOwnerMode: () => void;
 }
-
-const MAX_ATTEMPTS = 5;
-const LOCK_SECONDS = 30;
 
 export function StaffLoginGate({
   outletName,
@@ -27,15 +28,20 @@ export function StaffLoginGate({
   const [selectedId, setSelectedId] = useState<string>(() => activeStaff[0]?.id || '');
   const [accessCode, setAccessCode] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
-  const [failedCount, setFailedCount] = useState(0);
-  const [lockedUntil, setLockedUntil] = useState<number>(0);
+  const [lockSeconds, setLockSeconds] = useState<number>(() => getStaffGateLockSeconds());
   const [submitting, setSubmitting] = useState(false);
 
   const selectedStaff =
     activeStaff.find((s) => s.id === selectedId) || activeStaff[0] || null;
 
-  const isLocked = lockedUntil > Date.now();
-  const remainingLockSec = isLocked ? Math.ceil((lockedUntil - Date.now()) / 1000) : 0;
+  useEffect(() => {
+    const syncLock = () => setLockSeconds(getStaffGateLockSeconds());
+    syncLock();
+    const timer = window.setInterval(syncLock, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const isLocked = lockSeconds > 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,28 +57,17 @@ export function StaffLoginGate({
     setErrorMsg('');
 
     try {
-      const valid = await verifyStaffAccessCode(selectedStaff, trimmed);
-      if (valid) {
-        setFailedCount(0);
+      const result = await verifyStaffCodeForMember(trimmed, selectedStaff);
+      setLockSeconds(result.remainingSeconds || getStaffGateLockSeconds());
+
+      if (result.ok) {
         setAccessCode('');
         onStaffAuthenticated(selectedStaff);
         return;
       }
 
-      const nextFailed = failedCount + 1;
-      setFailedCount(nextFailed);
-
-      if (nextFailed >= MAX_ATTEMPTS) {
-        const until = Date.now() + LOCK_SECONDS * 1000;
-        setLockedUntil(until);
-        setFailedCount(0);
-        setErrorMsg(`Terlalu banyak percobaan gagal. Tunggu ${LOCK_SECONDS} detik.`);
-        onFailedAttempt?.(selectedStaff.name, 0, true);
-      } else {
-        const left = MAX_ATTEMPTS - nextFailed;
-        setErrorMsg(`Kode akses tidak sesuai. Sisa percobaan: ${left}.`);
-        onFailedAttempt?.(selectedStaff.name, left, false);
-      }
+      setErrorMsg(result.error || 'Kode akses tidak sesuai.');
+      onFailedAttempt?.(selectedStaff.name, result.attemptsLeft, result.locked);
     } finally {
       setSubmitting(false);
     }
@@ -210,7 +205,7 @@ export function StaffLoginGate({
               className="w-full h-11 rounded-xl bg-[#1B4332] hover:bg-[#153628] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isLocked
-                ? `Terkunci (${remainingLockSec}d)`
+                ? `Terkunci (${lockSeconds}d)`
                 : submitting
                   ? 'Memverifikasi...'
                   : 'Masuk Aplikasi'}
