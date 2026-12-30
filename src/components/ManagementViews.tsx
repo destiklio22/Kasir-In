@@ -58,9 +58,7 @@ import {
 } from '../lib/stock';
 import { MenuPhotoField } from './MenuPhotoField';
 import { MenuThumbnail } from './MenuThumbnail';
-
 export type AdjustStockMode = 'add' | 'subtract' | 'set';
-
 export interface AdjustIngredientPayload {
   id: string;
   mode: AdjustStockMode;
@@ -73,7 +71,6 @@ export interface AdjustIngredientPayload {
   avg_cost_per_unit: number;
   reason: string;
 }
-
 export interface ManagementHandlers {
   onOpenPriceEditor: (itemId: string) => void;
   onAddIngredient: (payload: {
@@ -163,7 +160,6 @@ export interface ManagementHandlers {
     rows: Record<string, string>[]
   ) => { imported: number; updated: number; skipped: number; message?: string };
 }
-
 interface ManagementViewsProps {
   route: Extract<
     SidebarRoute,
@@ -178,13 +174,11 @@ interface ManagementViewsProps {
   state: AppState;
   handlers: ManagementHandlers;
 }
-
 const channelBadgeText = (item: MenuItem, ch: 'grabfood' | 'gofood' | 'shopeefood') => {
   const rule = item.channel_pricing?.[ch];
   if (!rule) return '+0%';
   return rule.mode === 'manual' ? 'Manual' : `+${rule.markupPct}%`;
 };
-
 function parseSimpleCsv(text: string): Record<string, string>[] {
   const lines = text
     .replace(/\r\n/g, '\n')
@@ -193,7 +187,6 @@ function parseSimpleCsv(text: string): Record<string, string>[] {
     .map((l) => l.trim())
     .filter(Boolean);
   if (lines.length < 2) return [];
-
   const splitRow = (line: string) => {
     const out: string[] = [];
     let cur = '';
@@ -212,7 +205,6 @@ function parseSimpleCsv(text: string): Record<string, string>[] {
     out.push(cur.trim());
     return out;
   };
-
   const headers = splitRow(lines[0]).map((h) => h.toLowerCase());
   return lines.slice(1).map((line) => {
     const cols = splitRow(line);
@@ -223,7 +215,6 @@ function parseSimpleCsv(text: string): Record<string, string>[] {
     return row;
   });
 }
-
 function downloadCsvTemplate(kind: 'items' | 'ingredients') {
   const csv =
     kind === 'items'
@@ -237,7 +228,6 @@ function downloadCsvTemplate(kind: 'items' | 'ingredients') {
           'BHN-201,Gula Pasir,g,5000,1000,16',
           'BHN-202,Cup 14oz + Lid,pcs,200,50,750',
         ].join('\n');
-
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -246,10 +236,9 @@ function downloadCsvTemplate(kind: 'items' | 'ingredients') {
     kind === 'items' ? 'template_barang_jasa.csv' : 'template_stok_bahan.csv';
   document.body.appendChild(a);
   a.click();
-  a.remove();
+  document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
-
 const CsvImportToolbar: React.FC<{
   kind: 'items' | 'ingredients';
   onImportFile: (file: File) => void;
@@ -287,12 +276,9 @@ const CsvImportToolbar: React.FC<{
     </div>
   );
 };
-
 export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, handlers }) => {
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState('');
-
-  // Item modal state (finished goods)
   const [itemModalOpen, setItemModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
   const [itemName, setItemName] = useState('');
@@ -307,21 +293,16 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   const [itemCost, setItemCost] = useState('');
   const [itemTaxMode, setItemTaxMode] = useState<TaxMode>('exempt');
   const [itemImageUrl, setItemImageUrl] = useState('');
-
-  // Category modal
   const [catModalOpen, setCatModalOpen] = useState(false);
   const [editingCat, setEditingCat] = useState<CategoryRecord | null>(null);
   const [catName, setCatName] = useState('');
   const [catSlug, setCatSlug] = useState('');
-
-  // Ingredient Add, Adjust (+ / - / Set), & Restock modal
   const [ingModalOpen, setIngModalOpen] = useState(false);
   const [ingName, setIngName] = useState('');
   const [ingUnit, setIngUnit] = useState('g');
   const [ingStock, setIngStock] = useState('');
   const [ingMinStock, setIngMinStock] = useState('');
   const [ingCost, setIngCost] = useState('');
-
   const [adjustTarget, setAdjustTarget] = useState<Ingredient | null>(null);
   const [adjustMode, setAdjustMode] = useState<AdjustStockMode>('add');
   const [adjustAmount, setAdjustAmount] = useState('');
@@ -332,7 +313,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   const [adjustCost, setAdjustCost] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
   const [adjustError, setAdjustError] = useState('');
-
   const [restockTarget, setRestockTarget] = useState<{
     type: 'ingredient' | 'finished';
     id: string;
@@ -348,8 +328,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   const [restockUnitPrice, setRestockUnitPrice] = useState('');
   const [restockCostMethod, setRestockCostMethod] = useState<CostMethod>(state.settings.costMethod);
   const [restockNote, setRestockNote] = useState('');
-
-  // Edit min stock inline modal
   const [minStockTarget, setMinStockTarget] = useState<{
     type: 'ingredient' | 'finished';
     id: string;
@@ -358,8 +336,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     unit: string;
   } | null>(null);
   const [minStockInput, setMinStockInput] = useState('');
-
-  // Recipe modal & Produce batch modal
   const [recipeModalOpen, setRecipeModalOpen] = useState(false);
   const [editingRecipe, setEditingRecipe] = useState<MenuItem | null>(null);
   const [recName, setRecName] = useState('');
@@ -374,8 +350,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   const [produceQty, setProduceQty] = useState('');
   const [produceNote, setProduceNote] = useState('');
   const [produceError, setProduceError] = useState('');
-
-  // Bundle modal
   const [bundleModalOpen, setBundleModalOpen] = useState(false);
   const [editingBundle, setEditingBundle] = useState<MenuItem | null>(null);
   const [bndName, setBndName] = useState('');
@@ -386,14 +360,15 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   const [bndDiscountPct, setBndDiscountPct] = useState('');
   const [bndLines, setBndLines] = useState<{ itemId: string; qty: string }[]>([]);
   const [bndImageUrl, setBndImageUrl] = useState('');
-
-  // Promo modal
   const [promoModalOpen, setPromoModalOpen] = useState(false);
   const [editingPromo, setEditingPromo] = useState<PromoRecord | null>(null);
   const [prmName, setPrmName] = useState('');
   const [prmCode, setPrmCode] = useState('');
   const [prmPct, setPrmPct] = useState('');
   const [prmTarget, setPrmTarget] = useState<string>('all');
+  const [prmTargetMode, setPrmTargetMode] = useState<'all' | 'single' | 'multi'>('all');
+  const [prmTargetIds, setPrmTargetIds] = useState<string[]>([]);
+  const [prmMenuSearch, setPrmMenuSearch] = useState('');
   const [prmChannels, setPrmChannels] = useState<SalesChannel[]>(['offline']);
   const [prmStart, setPrmStart] = useState(todayIsoDate());
   const [prmEnd, setPrmEnd] = useState(() => {
@@ -403,8 +378,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
       d.getDate()
     ).padStart(2, '0')}`;
   });
-
-  // Opname inputs state: key `${type}:${id}` -> string
   const [opnameValues, setOpnameValues] = useState<Record<string, string>>({});
   const [opnameNote, setOpnameNote] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<{
@@ -413,12 +386,10 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     label: string;
     warning?: string;
   } | null>(null);
-
   const flash = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast(''), 2600);
   };
-
   const handleImportCsvFile = async (kind: 'items' | 'ingredients', file: File) => {
     const text = await file.text();
     const rows = parseSimpleCsv(text);
@@ -426,7 +397,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
       flash('File CSV kosong atau tidak memiliki baris data.');
       return;
     }
-
     if (handlers.onImportCsvRows) {
       const res = handlers.onImportCsvRows(kind, rows);
       flash(
@@ -435,8 +405,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
       );
       return;
     }
-
-    // Fallback lokal jika handler khusus belum dipasang di App.tsx
     if (kind === 'ingredients') {
       let count = 0;
       rows.forEach((r) => {
@@ -474,7 +442,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
       flash(`Impor ${count} barang jadi selesai.`);
     }
   };
-
   const openAdjustIngredientModal = (ing: Ingredient, mode: AdjustStockMode = 'add') => {
     setAdjustTarget(ing);
     setAdjustMode(mode);
@@ -487,7 +454,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     setAdjustReason('');
     setAdjustError('');
   };
-
   const q = search.trim().toLowerCase();
   const sortedAllItems = useMemo(() => {
     const list = q
@@ -500,7 +466,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
       : state.items;
     return sortMenuItemsByPriority(list, state.items, state.ingredients);
   }, [state.items, state.ingredients, q]);
-
   const sortedIngredients = useMemo(() => {
     const list = q
       ? state.ingredients.filter(
@@ -509,7 +474,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
       : state.ingredients;
     return sortByStockPriority(list);
   }, [state.ingredients, q]);
-
   const recipeItems = useMemo(
     () => sortedAllItems.filter((i) => i.stock_type === 'recipe'),
     [sortedAllItems]
@@ -522,7 +486,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     () => state.items.filter((i) => i.stock_type !== 'bundle'),
     [state.items]
   );
-
   const openFinishedModal = (item?: MenuItem) => {
     if (item) {
       setEditingItem(item);
@@ -555,7 +518,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     }
     setItemModalOpen(true);
   };
-
   const openRecipeModal = (item?: MenuItem) => {
     if (item) {
       setEditingRecipe(item);
@@ -582,7 +544,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     }
     setRecipeModalOpen(true);
   };
-
   const openBundleModal = (item?: MenuItem) => {
     if (item) {
       setEditingBundle(item);
@@ -607,14 +568,26 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     }
     setBundleModalOpen(true);
   };
-
   const openPromoModal = (promo?: PromoRecord) => {
+    setPrmMenuSearch('');
     if (promo) {
       setEditingPromo(promo);
       setPrmName(promo.name);
       setPrmCode(promo.code);
       setPrmPct('');
       setPrmTarget(promo.targetItemId);
+      if (promo.targetItemId === 'all') {
+        setPrmTargetMode('all');
+        setPrmTargetIds([]);
+      } else if (Array.isArray(promo.targetItemIds) && promo.targetItemIds.length > 1) {
+        setPrmTargetMode('multi');
+        setPrmTargetIds([...promo.targetItemIds]);
+      } else {
+        const singleId = promo.targetItemIds?.[0] || promo.targetItemId;
+        setPrmTargetMode('single');
+        setPrmTarget(singleId);
+        setPrmTargetIds([singleId]);
+      }
       setPrmChannels([...promo.channels]);
       setPrmStart(promo.startDate);
       setPrmEnd(promo.endDate);
@@ -623,7 +596,9 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
       setPrmName('');
       setPrmCode('');
       setPrmPct('');
+      setPrmTargetMode('all');
       setPrmTarget('all');
+      setPrmTargetIds([]);
       setPrmChannels(['offline']);
       setPrmStart(todayIsoDate());
       const d = new Date();
@@ -636,23 +611,19 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     }
     setPromoModalOpen(true);
   };
-
   const recPreviewHpp = recLines.reduce((sum, l) => {
     const ing = state.ingredients.find((i) => i.id === l.ingredientId);
     return sum + (ing ? ing.avg_cost_per_unit * parseNumericInput(l.qty) : 0);
   }, 0);
-
   const bndNormalTotal = bndLines.reduce((sum, l) => {
     const child = state.items.find((i) => i.id === l.itemId);
     return sum + (child ? child.sell_price * parseNumericInput(l.qty) : 0);
   }, 0);
-
   const bndHppTotal = bndLines.reduce((sum, l) => {
     const child = state.items.find((i) => i.id === l.itemId);
     if (!child) return sum;
     return sum + calculateItemHpp(child, state.items, state.ingredients) * parseNumericInput(l.qty);
   }, 0);
-
   const renderSearchBar = (placeholder: string, rightNode?: React.ReactNode) => (
     <div className="flex flex-wrap items-center gap-2.5">
       <div className="relative flex-1 min-w-[200px]">
@@ -668,17 +639,19 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
       {rightNode}
     </div>
   );
-
   const getPromoWarnings = (p: {
     discountPct: number;
     targetItemId: string;
+    targetItemIds?: string[];
     channels: SalesChannel[];
   }): string[] => {
     const warnings: string[] = [];
     const targets =
       p.targetItemId === 'all'
         ? state.items
-        : state.items.filter((i) => i.id === p.targetItemId);
+        : Array.isArray(p.targetItemIds) && p.targetItemIds.length > 0
+          ? state.items.filter((i) => p.targetItemIds!.includes(i.id))
+          : state.items.filter((i) => i.id === p.targetItemId);
     for (const item of targets) {
       const hpp = calculateItemHpp(item, state.items, state.ingredients);
       for (const ch of p.channels) {
@@ -691,7 +664,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     }
     return warnings;
   };
-
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-6xl mx-auto pb-16">
       {toast && (
@@ -699,8 +671,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           {toast}
         </div>
       )}
-
-      {/* ================ BARANG / JASA ================ */}
       {route === 'mgmt_items' && (
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -905,8 +875,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </div>
         </>
       )}
-
-      {/* ================ KATEGORI ================ */}
       {route === 'mgmt_categories' && (
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -978,8 +946,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </div>
         </>
       )}
-
-      {/* ================ STOK BAHAN BAKU ================ */}
       {route === 'mgmt_stock' && (
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1153,8 +1119,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </div>
         </>
       )}
-
-      {/* ================ STOK OPNAME ================ */}
       {route === 'mgmt_opname' && (
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1324,8 +1288,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </div>
         </>
       )}
-
-      {/* ================ RESEP ================ */}
       {route === 'mgmt_recipes' && (
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1472,8 +1434,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </div>
         </>
       )}
-
-      {/* ================ BUNDLING ================ */}
       {route === 'mgmt_bundles' && (
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1595,8 +1555,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </div>
         </>
       )}
-
-      {/* ================ PROMO (%) ================ */}
       {route === 'mgmt_promos' && (
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1620,7 +1578,16 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               const targetLabel =
                 promo.targetItemId === 'all'
                   ? 'Semua Menu'
-                  : state.items.find((i) => i.id === promo.targetItemId)?.name || 'Item dihapus';
+                  : Array.isArray(promo.targetItemIds) && promo.targetItemIds.length > 0
+                    ? (() => {
+                        const names = promo.targetItemIds
+                          .map((id) => state.items.find((i) => i.id === id)?.name)
+                          .filter(Boolean) as string[];
+                        if (names.length === 0) return 'Item dihapus';
+                        if (names.length <= 2) return names.join(', ');
+                        return `${names.length} Menu (${names.slice(0, 2).join(', ')}, +${names.length - 2})`;
+                      })()
+                    : state.items.find((i) => i.id === promo.targetItemId)?.name || 'Item dihapus';
               const warnings = getPromoWarnings(promo);
               return (
                 <div
@@ -1698,16 +1665,11 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </div>
         </>
       )}
-
-      {/* ================ MODALS ================ */}
-
-      {/* Ingredient Edit & Adjust Stock Modal (+ / - / Set) */}
       {adjustTarget && (() => {
         const amt = Math.max(0, Number(adjustAmount) || 0);
         const minVal = Math.max(0, Number(adjustMinStock) || 0);
         const costVal = Math.max(0, Number(adjustCost) || 0);
         const unitLabel = adjustUnit.trim() || adjustTarget.unit;
-
         let nextStock = adjustTarget.stock;
         let willClampZero = false;
         if (adjustMode === 'add') {
@@ -1720,7 +1682,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           nextStock = amt;
         }
         const deltaQty = nextStock - adjustTarget.stock;
-
         return (
           <div className="fixed inset-0 z-[75] bg-black/45 flex items-center justify-center p-4">
             <form
@@ -1742,7 +1703,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   setAdjustError('Alasan / catatan koreksi wajib diisi agar tidak lupa saat audit.');
                   return;
                 }
-
                 const payload: AdjustIngredientPayload = {
                   id: adjustTarget.id,
                   mode: adjustMode,
@@ -1755,7 +1715,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   avg_cost_per_unit: costVal,
                   reason: adjustReason.trim(),
                 };
-
                 if (handlers.onAdjustIngredient) {
                   handlers.onAdjustIngredient(payload);
                 } else {
@@ -1770,7 +1729,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   }
                   handlers.onUpdateIngredientMinStock(adjustTarget.id, minVal);
                 }
-
                 setAdjustTarget(null);
                 flash('Koreksi stok bahan baku tersimpan.');
               }}
@@ -1789,7 +1747,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   <X className="w-4 h-4 text-[#565E59]" />
                 </button>
               </div>
-
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
@@ -1840,7 +1797,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   <span>Set Stok</span>
                 </button>
               </div>
-
               <div>
                 <label className="block font-semibold mb-1">
                   {adjustMode === 'add'
@@ -1862,7 +1818,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   className="w-full h-11 px-3 rounded-xl border border-[#D4D8D1] font-bold tabular-nums"
                 />
               </div>
-
               <div className="rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] p-3 flex items-center justify-between tabular-nums text-[12px]">
                 <div>
                   <div className="text-[#565E59]">Perubahan</div>
@@ -1877,14 +1832,12 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   </div>
                 </div>
               </div>
-
               {willClampZero && (
                 <div className="rounded-xl bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 text-[12px] text-[#991B1B] flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>Jumlah kurang melebihi stok tersedia; stok akan dibatasi ke 0.</span>
                 </div>
               )}
-
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block font-semibold mb-1">Nama Bahan</label>
@@ -1935,7 +1888,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   />
                 </div>
               </div>
-
               <div>
                 <label className="block font-semibold mb-1">Alasan / Catatan Koreksi (wajib)</label>
                 <input
@@ -1948,11 +1900,9 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
                 />
               </div>
-
               {adjustError && (
                 <div className="text-[12px] font-semibold text-[#991B1B]">{adjustError}</div>
               )}
-
               <div className="flex gap-2 pt-1">
                 <button
                   type="button"
@@ -1972,8 +1922,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </div>
         );
       })()}
-
-      {/* Add/Edit Finished Item Modal */}
       {itemModalOpen && (
         <div className="fixed inset-0 z-[70] bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
@@ -2217,8 +2165,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </form>
         </div>
       )}
-
-      {/* Category Modal */}
       {catModalOpen && (
         <div className="fixed inset-0 z-[70] bg-black/45 flex items-center justify-center p-4">
           <form
@@ -2276,8 +2222,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </form>
         </div>
       )}
-
-      {/* Add Ingredient Modal */}
       {ingModalOpen && (
         <div className="fixed inset-0 z-[70] bg-black/45 flex items-center justify-center p-4">
           <form
@@ -2370,8 +2314,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </form>
         </div>
       )}
-
-      {/* Restok Modal */}
       {restockTarget && (() => {
         const activeUnit = restockUnit || restockTarget.unit;
         const convFactor = parseNumericInput(restockConv) || getDefaultConversionFactor(activeUnit, restockTarget.unit);
@@ -2582,8 +2524,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </div>
         );
       })()}
-
-      {/* Min Stock Modal */}
       {minStockTarget && (
         <div className="fixed inset-0 z-[70] bg-black/45 flex items-center justify-center p-4">
           <form
@@ -2631,8 +2571,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </form>
         </div>
       )}
-
-      {/* Recipe Creator/Editor Modal */}
       {recipeModalOpen && (
         <div className="fixed inset-0 z-[70] bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
@@ -2832,8 +2770,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </form>
         </div>
       )}
-
-      {/* Produce Batch Modal */}
       {produceTarget && (
         <div className="fixed inset-0 z-[70] bg-black/45 flex items-center justify-center p-4">
           <form
@@ -2906,8 +2842,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </form>
         </div>
       )}
-
-      {/* Bundle Modal */}
       {bundleModalOpen && (
         <div className="fixed inset-0 z-[70] bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
@@ -3145,8 +3079,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </form>
         </div>
       )}
-
-      {/* Promo Modal */}
       {promoModalOpen && (
         <div className="fixed inset-0 z-[70] bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
@@ -3158,12 +3090,28 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   ? Math.min(95, parseNumericInput(prmPct))
                   : editingPromo?.discountPct || 0;
               if (pct <= 0) return;
+              const effectiveTargetIds =
+                prmTargetMode === 'multi'
+                  ? prmTargetIds.filter(Boolean)
+                  : prmTargetMode === 'single'
+                    ? [prmTarget].filter(Boolean)
+                    : [];
+              if (prmTargetMode === 'multi' && effectiveTargetIds.length === 0) {
+                flash('Pilih minimal 1 menu untuk promo.');
+                return;
+              }
               handlers.onSavePromo({
                 id: editingPromo?.id,
                 name: prmName.trim(),
                 code: prmCode.trim().toUpperCase(),
                 discountPct: pct,
-                targetItemId: prmTarget,
+                targetItemId:
+                  prmTargetMode === 'all'
+                    ? 'all'
+                    : prmTargetMode === 'single'
+                      ? prmTarget
+                      : effectiveTargetIds[0],
+                targetItemIds: prmTargetMode === 'multi' ? effectiveTargetIds : undefined,
                 channels: prmChannels,
                 startDate: prmStart,
                 endDate: prmEnd,
@@ -3224,18 +3172,111 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               </div>
               <div>
                 <label className="block font-semibold mb-1">Berlaku Untuk</label>
-                <select
-                  value={prmTarget}
-                  onChange={(e) => setPrmTarget(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] bg-white"
-                >
-                  <option value="all">Semua Menu</option>
-                  {state.items.map((it) => (
-                    <option key={it.id} value={it.id}>
-                      {it.name} ({formatRupiah(it.sell_price)})
-                    </option>
+                <div className="grid grid-cols-3 gap-1.5 mb-2">
+                  {(
+                    [
+                      ['all', 'Semua Menu'],
+                      ['single', '1 Menu'],
+                      ['multi', 'Beberapa Menu'],
+                    ] as const
+                  ).map(([m, label]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        setPrmTargetMode(m);
+                        if (m === 'all') {
+                          setPrmTarget('all');
+                        } else if (m === 'single') {
+                          const fallbackId =
+                            prmTargetIds[0] ||
+                            (prmTarget !== 'all' ? prmTarget : state.items[0]?.id || '');
+                          setPrmTarget(fallbackId);
+                        } else if (prmTargetIds.length === 0 && prmTarget !== 'all') {
+                          setPrmTargetIds([prmTarget]);
+                        }
+                      }}
+                      className={`h-9 rounded-lg text-[12px] font-semibold border ${
+                        prmTargetMode === m
+                          ? 'bg-[#1B4332] text-white border-[#1B4332]'
+                          : 'bg-white text-[#141715] border-[#D4D8D1]'
+                      }`}
+                    >
+                      {label}
+                    </button>
                   ))}
-                </select>
+                </div>
+                {prmTargetMode === 'single' && (
+                  <select
+                    value={prmTarget}
+                    onChange={(e) => setPrmTarget(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] bg-white"
+                  >
+                    {state.items.map((it) => (
+                      <option key={it.id} value={it.id}>
+                        {it.name} ({formatRupiah(it.sell_price)})
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {prmTargetMode === 'multi' && (
+                  <div className="rounded-xl border border-[#D4D8D1] bg-[#FAFBFA] p-2.5 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={prmMenuSearch}
+                        onChange={(e) => setPrmMenuSearch(e.target.value)}
+                        placeholder="Cari menu..."
+                        className="flex-1 h-9 px-2.5 rounded-lg border border-[#D4D8D1] bg-white text-[12px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setPrmTargetIds([])}
+                        className="h-9 px-2.5 rounded-lg border border-[#D4D8D1] bg-white text-[11px] font-semibold text-[#565E59]"
+                      >
+                        Reset ({prmTargetIds.length})
+                      </button>
+                    </div>
+                    <div className="max-h-40 overflow-y-auto divide-y divide-[#E4E6E2] rounded-lg border border-[#E4E6E2] bg-white">
+                      {state.items
+                        .filter((it) =>
+                          prmMenuSearch.trim()
+                            ? it.name.toLowerCase().includes(prmMenuSearch.trim().toLowerCase())
+                            : true
+                        )
+                        .map((it) => {
+                          const checked = prmTargetIds.includes(it.id);
+                          return (
+                            <label
+                              key={it.id}
+                              className="flex items-center justify-between gap-2 px-3 py-2 text-[12px] cursor-pointer hover:bg-[#F6F7F5]"
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    setPrmTargetIds((prev) =>
+                                      prev.includes(it.id)
+                                        ? prev.filter((id) => id !== it.id)
+                                        : [...prev, it.id]
+                                    )
+                                  }
+                                  className="w-4 h-4 accent-[#1B4332]"
+                                />
+                                <span className="truncate font-medium text-[#141715]">
+                                  {it.name}
+                                </span>
+                              </span>
+                              <span className="tabular-nums text-[#565E59] shrink-0">
+                                {formatRupiah(it.sell_price)}
+                              </span>
+                            </label>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
               </div>
               <div>
                 <label className="block font-semibold mb-1.5">Channel Berlaku</label>
@@ -3291,7 +3332,8 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 if (effPct <= 0) return null;
                 const w = getPromoWarnings({
                   discountPct: effPct,
-                  targetItemId: prmTarget,
+                  targetItemId: prmTargetMode === 'all' ? 'all' : prmTarget,
+                  targetItemIds: prmTargetMode === 'multi' ? prmTargetIds : undefined,
                   channels: prmChannels,
                 });
                 if (w.length === 0) return null;
@@ -3321,8 +3363,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </form>
         </div>
       )}
-
-      {/* Confirm Delete Modal */}
       {confirmDelete && (
         <div className="fixed inset-0 z-[80] bg-black/45 flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-sm rounded-2xl border border-[#E4E6E2] p-5 space-y-3">
