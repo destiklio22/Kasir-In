@@ -10,8 +10,10 @@ import {
   todayIsoDate,
 } from '../lib/format';
 import { daysAgoIsoDate, isDateInRange } from '../lib/image';
+import { FinanceReportsViews } from './FinanceReportsViews';
 
 type ReportTab =
+  | 'global_ledger'
   | 'performance'
   | 'visitors'
   | 'items'
@@ -23,7 +25,6 @@ type ReportTab =
   | 'stock_flow'
   | 'shift_variance'
   | 'variance_audit';
-
 type DatePreset = 'today' | '7d' | 'month' | 'custom';
 
 interface ReportsViewProps {
@@ -33,6 +34,7 @@ interface ReportsViewProps {
 }
 
 const TABS: { id: ReportTab; label: string }[] = [
+  { id: 'global_ledger', label: 'Arus & Riwayat Global' },
   { id: 'performance', label: 'Performa Penjualan' },
   { id: 'visitors', label: 'Grafik Pengunjung' },
   { id: 'items', label: 'Barang & Kategori' },
@@ -51,13 +53,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   mode,
   onMarkShiftReviewed,
 }) => {
-  const [tab, setTab] = useState<ReportTab>('performance');
+  const [tab, setTab] = useState<ReportTab>('global_ledger');
   const [draftFrom, setDraftFrom] = useState(daysAgoIsoDate(6));
   const [draftTo, setDraftTo] = useState(todayIsoDate());
   const [dateFrom, setDateFrom] = useState(daysAgoIsoDate(6));
   const [dateTo, setDateTo] = useState(todayIsoDate());
   const [activePreset, setActivePreset] = useState<DatePreset>('7d');
-
   const isDirtyDate = draftFrom !== dateFrom || draftTo !== dateTo;
 
   const applyManualRange = () => {
@@ -214,12 +215,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const grossProfit = totalRevenue - totalTax - totalHppSnapshot;
   const netProfit = grossProfit + totalOtherIncome - operationalExpense;
 
-  // Stock Valuation (Modal Tertahan)
   const stockValuationRows = useMemo(() => {
     const costMethod = state.settings.costMethod;
     const pickUnitCost = (avg: number, latest?: number) =>
       costMethod === 'latest' && typeof latest === 'number' && latest > 0 ? latest : avg;
-
     const ingredientRows = state.ingredients.map((ig) => {
       const unitCost = pickUnitCost(ig.avg_cost_per_unit, ig.latest_cost_per_unit);
       const stock = Math.max(0, ig.stock || 0);
@@ -234,7 +233,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         value: stock * unitCost,
       };
     });
-
     const finishedRows = state.items
       .filter((it) => it.stock_type === 'finished')
       .map((it) => {
@@ -251,7 +249,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           value: stock * unitCost,
         };
       });
-
     return [...ingredientRows, ...finishedRows].sort((a, b) => b.value - a.value);
   }, [state.ingredients, state.items, state.settings.costMethod]);
 
@@ -277,7 +274,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     [stockValuationRows]
   );
 
-  // Daily visitor & revenue series for bar chart
   const dailySeries = useMemo(() => {
     const map = new Map<
       string,
@@ -311,7 +307,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const maxVisitors = Math.max(1, ...dailySeries.map((d) => d.visitors));
 
-  // Best-selling items & categories
   const itemStats = useMemo(() => {
     const map = new Map<
       string,
@@ -346,7 +341,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     return Array.from(map.values()).sort((a, b) => b.revenue - a.revenue);
   }, [itemStats]);
 
-  // Staff Commission Report
   const commissionStats = useMemo(() => {
     const map = new Map<
       string,
@@ -405,9 +399,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const handleExportCurrentTab = () => {
     const suffix = `${dateFrom}_sd_${dateTo}`;
-    if (tab === 'performance') {
+    if (tab === 'global_ledger' || tab === 'performance') {
       exportRowsToCsv(
-        `laporan_performa_${suffix}.csv`,
+        `${tab === 'global_ledger' ? 'riwayat_global' : 'laporan_performa'}_${suffix}.csv`,
         ['No Order', 'Waktu', 'Channel', 'Metode Bayar', 'Kasir', 'Petugas', 'Subtotal', 'Pajak', 'Total'],
         completedTx.map((t) => [
           t.orderNo,
@@ -556,11 +550,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             sh.actualCash ?? 0,
             sh.cashDiff ?? 0,
             sh.diffReason || sh.note || '',
-            sh.needsReview
-              ? 'PERLU REVIEW'
-              : (sh.cashDiff || 0) !== 0
-                ? 'SELESAI'
-                : 'OK',
+            sh.needsReview ? 'PERLU REVIEW' : (sh.cashDiff || 0) !== 0 ? 'SELESAI' : 'OK',
           ]),
           ...opnameVarianceLogs.map((l) => [
             'Stok Opname',
@@ -610,84 +600,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </button>
       </div>
 
-      {/* Date Range Filter (Dari - Sampai + Terapkan + Active Presets) */}
-      <div className="bg-white rounded-2xl border border-[#E4E6E2] p-3 flex flex-wrap items-center gap-2 text-[12px]">
-        <div className="flex items-center gap-1.5">
-          <span className="font-semibold text-[#565E59]">Dari</span>
-          <input
-            type="date"
-            aria-label="Tanggal mulai"
-            value={draftFrom}
-            onChange={(e) => {
-              setDraftFrom(e.target.value);
-              setActivePreset('custom');
-            }}
-            className="h-9 px-2.5 rounded-lg border border-[#D4D8D1] bg-white"
-          />
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span className="font-semibold text-[#565E59]">Sampai</span>
-          <input
-            type="date"
-            aria-label="Tanggal akhir"
-            value={draftTo}
-            onChange={(e) => {
-              setDraftTo(e.target.value);
-              setActivePreset('custom');
-            }}
-            className="h-9 px-2.5 rounded-lg border border-[#D4D8D1] bg-white"
-          />
-        </div>
-        <button
-          type="button"
-          onClick={applyManualRange}
-          className={`h-9 px-3.5 rounded-lg font-bold transition-colors cursor-pointer ${
-            isDirtyDate
-              ? 'bg-accent text-white shadow-xs'
-              : 'bg-[#EBF3EE] text-accent border border-[#D1E3D8] hover:bg-[#DDECE3]'
-          }`}
-        >
-          Terapkan
-        </button>
-        {isDirtyDate && (
-          <span className="text-[11px] text-[#92400E] font-medium">
-            Klik Terapkan untuk memfilter
-          </span>
-        )}
-        <div className="flex items-center gap-1.5 ml-auto">
-          {(
-            [
-              { id: 'today', label: 'Hari Ini' },
-              { id: '7d', label: '7 Hari' },
-              { id: 'month', label: 'Bulan Ini' },
-            ] as const
-          ).map((p) => {
-            const active = activePreset === p.id;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => applyPreset(p.id)}
-                className={`px-3 h-8 rounded-lg border font-semibold transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-accent text-white border-accent'
-                    : 'bg-[#F6F7F5] text-[#141715] border-[#E4E6E2] hover:bg-[#EEF0EC]'
-                }`}
-              >
-                {p.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Tab strip (wrapped so no tab is hidden by overflow) */}
-      <div
-        role="tablist"
-        aria-label="Tab Laporan Lengkap"
-        className="flex flex-wrap gap-1.5 pb-1"
-      >
+      <div role="tablist" aria-label="Tab Laporan Lengkap" className="flex flex-wrap gap-1.5 pb-1">
         {TABS.map((t) => {
           const badge =
             (t.id === 'shift_variance' || t.id === 'variance_audit') &&
@@ -714,9 +627,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   title={`${badge} shift berstatus Perlu Review`}
                   aria-label={`${badge} shift perlu review`}
                   className={`min-w-[18px] px-1.5 py-0.5 text-[10px] font-bold rounded-full tabular-nums leading-none text-center ${
-                    active
-                      ? 'bg-white text-[#991B1B]'
-                      : 'bg-[#DC2626] text-white'
+                    active ? 'bg-white text-[#991B1B]' : 'bg-[#DC2626] text-white'
                   }`}
                 >
                   {badge}
@@ -727,7 +638,81 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         })}
       </div>
 
-      {/* PERFORMA */}
+      {tab === 'global_ledger' && <FinanceReportsViews mode="reports" state={state} />}
+
+      {tab !== 'global_ledger' && (
+        <div className="bg-white rounded-2xl border border-[#E4E6E2] p-3 flex flex-wrap items-center gap-2 text-[12px]">
+          <div className="flex items-center gap-1.5">
+            <span className="font-semibold text-[#565E59]">Dari</span>
+            <input
+              type="date"
+              aria-label="Tanggal mulai"
+              value={draftFrom}
+              onChange={(e) => {
+                setDraftFrom(e.target.value);
+                setActivePreset('custom');
+              }}
+              className="h-9 px-2.5 rounded-lg border border-[#D4D8D1] bg-white"
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="font-semibold text-[#565E59]">Sampai</span>
+            <input
+              type="date"
+              aria-label="Tanggal akhir"
+              value={draftTo}
+              onChange={(e) => {
+                setDraftTo(e.target.value);
+                setActivePreset('custom');
+              }}
+              className="h-9 px-2.5 rounded-lg border border-[#D4D8D1] bg-white"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={applyManualRange}
+            className={`h-9 px-3.5 rounded-lg font-bold transition-colors cursor-pointer ${
+              isDirtyDate
+                ? 'bg-accent text-white shadow-xs'
+                : 'bg-[#EBF3EE] text-accent border border-[#D1E3D8] hover:bg-[#DDECE3]'
+            }`}
+          >
+            Terapkan
+          </button>
+          {isDirtyDate && (
+            <span className="text-[11px] text-[#92400E] font-medium">
+              Klik Terapkan untuk memfilter
+            </span>
+          )}
+          <div className="flex items-center gap-1.5 ml-auto">
+            {(
+              [
+                { id: 'today', label: 'Hari Ini' },
+                { id: '7d', label: '7 Hari' },
+                { id: 'month', label: 'Bulan Ini' },
+              ] as const
+            ).map((p) => {
+              const active = activePreset === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => applyPreset(p.id)}
+                  className={`px-3 h-8 rounded-lg border font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-accent text-white border-accent'
+                      : 'bg-[#F6F7F5] text-[#141715] border-[#E4E6E2] hover:bg-[#EEF0EC]'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {tab === 'performance' && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -795,7 +780,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       )}
 
-      {/* GRAFIK PENGUNJUNG */}
       {tab === 'visitors' && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -857,7 +841,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       )}
 
-      {/* BARANG & KATEGORI */}
       {tab === 'items' && (
         <div className="grid lg:grid-cols-3 gap-4">
           <div className="lg:col-span-2 bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
@@ -913,7 +896,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       )}
 
-      {/* LABA RUGI */}
       {tab === 'profit_loss' && (
         <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5 max-w-xl space-y-3 text-[14px] tabular-nums">
           <div className="flex justify-between py-2 border-b border-[#F0F1EE]">
@@ -957,7 +939,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       )}
 
-      {/* MODAL STOK / PERSEDIAAN */}
       {tab === 'stock_valuation' && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -986,7 +967,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </div>
             </div>
           </div>
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E4E6E2] flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-[14px]">Rincian Modal per Item</span>
@@ -1045,7 +1025,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       )}
 
-      {/* LAPORAN PAJAK */}
       {tab === 'tax' && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -1105,7 +1084,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       )}
 
-      {/* KOMISI STAF */}
       {tab === 'commissions' && (
         <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
           <div className="px-4 py-3 border-b border-[#E4E6E2] font-bold text-[14px]">
@@ -1142,7 +1120,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       )}
 
-      {/* METODE & CHANNEL */}
       {tab === 'payments' && (
         <div className="grid md:grid-cols-2 gap-4">
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
@@ -1180,7 +1157,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       )}
 
-      {/* ARUS STOK & SUPPLIER */}
       {tab === 'stock_flow' && (
         <div className="space-y-4">
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
@@ -1261,7 +1237,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       )}
 
-      {/* SELISIH & AUDIT */}
       {tab === 'variance_audit' && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1296,7 +1271,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </span>
             </div>
           )}
-          {/* (a) Rekap Selisih Tutup Shift */}
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E4E6E2] font-bold text-[14px]">
               Rekap Selisih Tutup Shift ({dateFrom} s/d {dateTo})
@@ -1325,10 +1299,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         ? 'SELESAI'
                         : 'OK';
                     return (
-                      <tr
-                        key={sh.id}
-                        className={needsReview ? 'bg-[#FEF2F2]/60' : undefined}
-                      >
+                      <tr key={sh.id} className={needsReview ? 'bg-[#FEF2F2]/60' : undefined}>
                         <td className="py-2.5 px-4 tabular-nums text-[#565E59]">
                           {formatDateTime(sh.closedAt || sh.openedAt)}
                         </td>
@@ -1399,7 +1370,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </table>
             </div>
           </div>
-          {/* (b) Rekap Selisih Stok Opname */}
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E4E6E2] font-bold text-[14px]">
               Rekap Selisih Stok Opname ({opnameVarianceLogs.length})
@@ -1465,7 +1435,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </div>
       )}
 
-      {/* SELISIH SHIFT */}
       {tab === 'shift_variance' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1541,10 +1510,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     const diff = sh.cashDiff || 0;
                     const needsReview = Boolean(sh.needsReview);
                     return (
-                      <tr
-                        key={sh.id}
-                        className={needsReview ? 'bg-[#FEF2F2]/60' : undefined}
-                      >
+                      <tr key={sh.id} className={needsReview ? 'bg-[#FEF2F2]/60' : undefined}>
                         <td className="py-2.5 px-4 tabular-nums text-[#565E59]">
                           {formatDateTime(sh.closedAt || sh.openedAt)}
                         </td>
