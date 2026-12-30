@@ -643,7 +643,6 @@ const seedStockLogs: StockLogEntry[] = [
 ];
 
 const shiftId = 'shift_initial_01';
-
 const seedTransactions: Transaction[] = [
   {
     id: 'tx_seed_1',
@@ -865,7 +864,7 @@ export function normalizeLoadedState(saved: AppState): AppState {
     })),
     settings: {
       ...saved.settings,
-      tenantId: saved.settings?.tenantId || 'irama-kopi-7f9a2c',
+      tenantId: saved.settings?.tenantId || 'irama-kopi',
       outletName: saved.settings?.outletName || 'Irama Kopi',
       costMethod: saved.settings.costMethod || 'latest',
       themeAccent: saved.settings.themeAccent || '#1B4332',
@@ -1022,7 +1021,7 @@ export function createInitialState(): AppState {
       },
     ],
     settings: {
-      tenantId: 'irama-kopi-7f9a2c',
+      tenantId: 'irama-kopi',
       outletName: 'Irama Kopi',
       outletAddress: 'Jl. Kemang Timur No. 18, Jakarta',
       outletPhone: '0812-0000-4820',
