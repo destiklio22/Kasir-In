@@ -218,6 +218,21 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
   const [shiftTolInput, setShiftTolInput] = useState('');
   const [taxNameInput, setTaxNameInput] = useState(state.settings.taxName || 'PB1');
   const [taxRateInput, setTaxRateInput] = useState('');
+
+  useEffect(() => {
+    setOutletName(state.settings.outletName);
+    setOutletAddress(state.settings.outletAddress);
+    setOutletPhone(state.settings.outletPhone);
+    setReceiptFooter(state.settings.receiptFooter);
+    setTaxNameInput(state.settings.taxName || 'PB1');
+  }, [
+    state.settings.outletName,
+    state.settings.outletAddress,
+    state.settings.outletPhone,
+    state.settings.receiptFooter,
+    state.settings.taxName,
+  ]);
+
   const [oldPin, setOldPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
@@ -266,6 +281,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
     () => (reimbShiftId ? state.shifts.find((sh) => sh.id === reimbShiftId) || null : null),
     [reimbShiftId, state.shifts]
   );
+
   const activeShift = state.shifts.find((s) => s.status === 'open') || null;
   const activeStaffNames = state.staff.filter((s) => s.active).map((s) => s.name);
 
@@ -316,6 +332,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
     () => state.financeEntries.filter((f) => isDateInRange(f.createdAt, finFrom, finTo)),
     [state.financeEntries, finFrom, finTo]
   );
+
   const totalIncome = filteredFinance
     .filter((e) => e.type === 'income')
     .reduce((s, e) => s + e.amount, 0);
@@ -1419,7 +1436,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
               Logo & tema warna, pajak, metode HPP harga baru, koneksi 3 printer thermal, PIN Owner & audit log.
             </p>
           </div>
-
           {/* 3 Thermal Printers */}
           <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1573,7 +1589,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   </div>
                 </div>
               </div>
-
               {/* Accent color */}
               <div className="space-y-2">
                 <div className="font-semibold">Warna Aksen Utama</div>
@@ -1605,7 +1620,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   />
                 </div>
               </div>
-
               {/* Background */}
               <div className="space-y-2">
                 <div className="font-semibold">Warna Background</div>
@@ -1638,7 +1652,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </div>
               </div>
             </div>
-
             <div className="pt-3 border-t border-[#E4E6E2] flex flex-wrap items-center justify-between gap-3 text-[12px]">
               <div className="text-[#565E59] tabular-nums">
                 Preview: Aksen <strong className="text-[#141715]">{draftAccent}</strong> · Background{' '}
@@ -2433,4 +2446,4 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
       )}
     </div>
   );
-};
+
