@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download } from 'lucide-react';
+import { AlertTriangle, ArrowDownUp, CheckCircle2, Download } from 'lucide-react';
 import type { AppState, SalesChannel, UserMode } from '../lib/types';
 import {
   SALES_CHANNELS,
@@ -25,7 +25,9 @@ type ReportTab =
   | 'stock_flow'
   | 'shift_variance'
   | 'variance_audit';
-type DatePreset = 'today' | '7d' | 'month' | 'custom';
+
+type DatePreset = 'today' | 'weekly' | 'month' | 'custom';
+type SortOrder = 'desc' | 'asc';
 
 interface ReportsViewProps {
   state: AppState;
@@ -48,17 +50,52 @@ const TABS: { id: ReportTab; label: string }[] = [
   { id: 'variance_audit', label: 'Selisih & Audit' },
 ];
 
+function toLocalIso(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function getWeekRangeIso(anchorIso: string): { from: string; to: string } {
+  const base = new Date(`${anchorIso}T12:00:00`);
+  if (Number.isNaN(base.getTime())) return { from: anchorIso, to: anchorIso };
+  const day = base.getDay(); // 0 = Minggu
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  const monday = new Date(base);
+  monday.setDate(base.getDate() + diffToMonday);
+  const sunday = new Date(monday);
+  sunday.setDate(monday.getDate() + 6);
+  return { from: toLocalIso(monday), to: toLocalIso(sunday) };
+}
+
+function getMonthRangeIso(anchorIso: string): { from: string; to: string } {
+  const base = new Date(`${anchorIso}T12:00:00`);
+  if (Number.isNaN(base.getTime())) return { from: anchorIso, to: anchorIso };
+  const start = new Date(base.getFullYear(), base.getMonth(), 1);
+  const end = new Date(base.getFullYear(), base.getMonth() + 1, 0);
+  return { from: toLocalIso(start), to: toLocalIso(end) };
+}
+
+function compareIso(a: string, b: string, sortOrder: SortOrder): number {
+  const ta = Date.parse(a || '') || 0;
+  const tb = Date.parse(b || '') || 0;
+  return sortOrder === 'asc' ? ta - tb : tb - ta;
+}
+
 export const ReportsView: React.FC<ReportsViewProps> = ({
   state,
   mode,
   onMarkShiftReviewed,
 }) => {
   const [tab, setTab] = useState<ReportTab>('global_ledger');
-  const [draftFrom, setDraftFrom] = useState(daysAgoIsoDate(6));
-  const [draftTo, setDraftTo] = useState(todayIsoDate());
-  const [dateFrom, setDateFrom] = useState(daysAgoIsoDate(6));
-  const [dateTo, setDateTo] = useState(todayIsoDate());
-  const [activePreset, setActivePreset] = useState<DatePreset>('7d');
+  const initialMonth = getMonthRangeIso(todayIsoDate());
+  const [draftFrom, setDraftFrom] = useState(initialMonth.from);
+  const [draftTo, setDraftTo] = useState(initialMonth.to);
+  const [dateFrom, setDateFrom] = useState(initialMonth.from);
+  const [dateTo, setDateTo] = useState(initialMonth.to);
+  const [activePreset, setActivePreset] = useState<DatePreset>('month');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
+
   const isDirtyDate = draftFrom !== dateFrom || draftTo !== dateTo;
 
   const applyManualRange = () => {
@@ -76,14 +113,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setActivePreset('custom');
   };
 
-  const applyPreset = (preset: 'today' | '7d' | 'month') => {
-    const end = todayIsoDate();
-    let start = end;
-    if (preset === '7d') {
-      start = daysAgoIsoDate(6);
+  const applyPreset = (preset: 'today' | 'weekly' | 'month') => {
+    const today = todayIsoDate();
+    let start = today;
+    let end = today;
+    if (preset === 'weekly') {
+      const wk = getWeekRangeIso(today);
+      start = wk.from;
+      end = wk.to;
     } else if (preset === 'month') {
-      const now = new Date();
-      start = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+      const mo = getMonthRangeIso(today);
+      start = mo.from;
+      end = mo.to;
     }
     setDraftFrom(start);
     setDraftTo(end);
@@ -94,10 +135,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const completedTx = useMemo(
     () =>
-      state.transactions.filter(
-        (t) => t.status === 'completed' && isDateInRange(t.createdAt, dateFrom, dateTo)
-      ),
-    [state.transactions, dateFrom, dateTo]
+      state.transactions
+        .filter(
+          (t) => t.status === 'completed' && isDateInRange(t.createdAt, dateFrom, dateTo)
+        )
+        .sort((a, b) => compareIso(a.createdAt, b.createdAt, sortOrder)),
+    [state.transactions, dateFrom, dateTo, sortOrder]
   );
 
   const filteredExpenses = useMemo(
@@ -133,13 +176,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   );
 
   const filteredStockLogs = useMemo(
-    () => state.stockLogs.filter((l) => isDateInRange(l.createdAt, dateFrom, dateTo)),
-    [state.stockLogs, dateFrom, dateTo]
+    () =>
+      state.stockLogs
+        .filter((l) => isDateInRange(l.createdAt, dateFrom, dateTo))
+        .sort((a, b) => compareIso(a.createdAt, b.createdAt, sortOrder)),
+    [state.stockLogs, dateFrom, dateTo, sortOrder]
   );
 
   const filteredPurchases = useMemo(
-    () => state.supplierPurchases.filter((p) => isDateInRange(p.createdAt, dateFrom, dateTo)),
-    [state.supplierPurchases, dateFrom, dateTo]
+    () =>
+      state.supplierPurchases
+        .filter((p) => isDateInRange(p.createdAt, dateFrom, dateTo))
+        .sort((a, b) => compareIso(a.createdAt, b.createdAt, sortOrder)),
+    [state.supplierPurchases, dateFrom, dateTo, sortOrder]
   );
 
   const shiftVarianceRows = useMemo(
@@ -150,8 +199,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             sh.status === 'closed' &&
             isDateInRange(sh.closedAt || sh.openedAt, dateFrom, dateTo)
         )
-        .sort((a, b) => (b.closedAt || b.openedAt).localeCompare(a.closedAt || a.openedAt)),
-    [state.shifts, dateFrom, dateTo]
+        .sort((a, b) => compareIso(a.closedAt || a.openedAt, b.closedAt || b.openedAt, sortOrder)),
+    [state.shifts, dateFrom, dateTo, sortOrder]
   );
 
   const pendingShiftReviewInRange = useMemo(
@@ -259,7 +308,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         .reduce((s, r) => s + r.value, 0),
     [stockValuationRows]
   );
-
   const finishedCapital = useMemo(
     () =>
       stockValuationRows
@@ -267,7 +315,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         .reduce((s, r) => s + r.value, 0),
     [stockValuationRows]
   );
-
   const totalStockCapital = ingredientCapital + finishedCapital;
   const criticalStockCount = useMemo(
     () => stockValuationRows.filter((r) => r.stock <= r.minStock).length,
@@ -279,16 +326,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       string,
       { date: string; visitors: number; txCount: number; revenue: number }
     >();
-    const start = new Date(dateFrom + 'T00:00:00');
-    const end = new Date(dateTo + 'T00:00:00');
+    const start = new Date(`${dateFrom}T00:00:00`);
+    const end = new Date(`${dateTo}T00:00:00`);
     if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && start <= end) {
       const cursor = new Date(start);
       let safety = 0;
       while (cursor <= end && safety < 62) {
-        const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(
-          2,
-          '0'
-        )}-${String(cursor.getDate()).padStart(2, '0')}`;
+        const key = toLocalIso(cursor);
         map.set(key, { date: key, visitors: 0, txCount: 0, revenue: 0 });
         cursor.setDate(cursor.getDate() + 1);
         safety += 1;
@@ -302,8 +346,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       prev.revenue += tx.total;
       map.set(key, prev);
     });
-    return Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
-  }, [completedTx, dateFrom, dateTo]);
+    return Array.from(map.values()).sort((a, b) =>
+      sortOrder === 'asc' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)
+    );
+  }, [completedTx, dateFrom, dateTo, sortOrder]);
 
   const maxVisitors = Math.max(1, ...dailySeries.map((d) => d.visitors));
 
@@ -344,7 +390,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const commissionStats = useMemo(() => {
     const map = new Map<
       string,
-      { name: string; role: string; txCount: number; omzet: number; ratePct: number; commission: number }
+      {
+        name: string;
+        role: string;
+        txCount: number;
+        omzet: number;
+        ratePct: number;
+        commission: number;
+      }
     >();
     state.staff.forEach((st) => {
       map.set(st.name, {
@@ -398,7 +451,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   }, [completedTx]);
 
   const handleExportCurrentTab = () => {
-    const suffix = `${dateFrom}_sd_${dateTo}`;
+    const suffix = `${dateFrom}_sd_${dateTo}_${sortOrder}`;
     if (tab === 'global_ledger' || tab === 'performance') {
       exportRowsToCsv(
         `${tab === 'global_ledger' ? 'riwayat_global' : 'laporan_performa'}_${suffix}.csv`,
@@ -581,19 +634,27 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     );
   };
 
+  const FinanceLedger = FinanceReportsViews as React.ComponentType<{
+    mode: 'reports';
+    state: AppState;
+    dateFrom?: string;
+    dateTo?: string;
+    sortOrder?: SortOrder;
+  }>;
+
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-6xl mx-auto pb-16">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[20px] font-bold text-[#141715]">Laporan Lengkap</h1>
           <p className="text-[13px] text-[#565E59]">
-            Snapshot transaksi akurat dengan filter tanggal bebas (Dari – Sampai) dan ekspor CSV di setiap tab.
+            Filter harian, mingguan, bulanan, atau rentang tanggal bebas dengan sort tanggal & ekspor CSV.
           </p>
         </div>
         <button
           type="button"
           onClick={handleExportCurrentTab}
-          className="min-h-[38px] px-3.5 rounded-xl bg-white border border-accent text-accent text-[12px] font-bold flex items-center gap-1.5"
+          className="min-h-[38px] px-3.5 rounded-xl bg-white border border-accent text-accent text-[12px] font-bold flex items-center gap-1.5 cursor-pointer"
         >
           <Download className="w-4 h-4" />
           <span>Ekspor CSV</span>
@@ -638,79 +699,95 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         })}
       </div>
 
-      {tab === 'global_ledger' && <FinanceReportsViews mode="reports" state={state} />}
-
-      {tab !== 'global_ledger' && (
-        <div className="bg-white rounded-2xl border border-[#E4E6E2] p-3 flex flex-wrap items-center gap-2 text-[12px]">
-          <div className="flex items-center gap-1.5">
-            <span className="font-semibold text-[#565E59]">Dari</span>
-            <input
-              type="date"
-              aria-label="Tanggal mulai"
-              value={draftFrom}
-              onChange={(e) => {
-                setDraftFrom(e.target.value);
-                setActivePreset('custom');
-              }}
-              className="h-9 px-2.5 rounded-lg border border-[#D4D8D1] bg-white"
-            />
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="font-semibold text-[#565E59]">Sampai</span>
-            <input
-              type="date"
-              aria-label="Tanggal akhir"
-              value={draftTo}
-              onChange={(e) => {
-                setDraftTo(e.target.value);
-                setActivePreset('custom');
-              }}
-              className="h-9 px-2.5 rounded-lg border border-[#D4D8D1] bg-white"
-            />
-          </div>
+      {/* Bar Filter Tanggal + Preset Harian/Mingguan/Bulanan + Sort Tanggal (berlaku di semua tab) */}
+      <div className="bg-white rounded-2xl border border-[#E4E6E2] p-3 flex flex-wrap items-center gap-2 text-[12px]">
+        <div className="flex items-center gap-1.5">
+          <span className="font-semibold text-[#565E59]">Dari</span>
+          <input
+            type="date"
+            aria-label="Tanggal mulai"
+            value={draftFrom}
+            onChange={(e) => {
+              setDraftFrom(e.target.value);
+              setActivePreset('custom');
+            }}
+            className="h-9 px-2.5 rounded-lg border border-[#D4D8D1] bg-white tabular-nums"
+          />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="font-semibold text-[#565E59]">Sampai</span>
+          <input
+            type="date"
+            aria-label="Tanggal akhir"
+            value={draftTo}
+            onChange={(e) => {
+              setDraftTo(e.target.value);
+              setActivePreset('custom');
+            }}
+            className="h-9 px-2.5 rounded-lg border border-[#D4D8D1] bg-white tabular-nums"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={applyManualRange}
+          className={`h-9 px-3.5 rounded-lg font-bold transition-colors cursor-pointer ${
+            isDirtyDate
+              ? 'bg-accent text-white shadow-xs'
+              : 'bg-[#EBF3EE] text-accent border border-[#D1E3D8] hover:bg-[#DDECE3]'
+          }`}
+        >
+          Terapkan
+        </button>
+        {isDirtyDate && (
+          <span className="text-[11px] text-[#92400E] font-medium">
+            Klik Terapkan untuk memfilter
+          </span>
+        )}
+        <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+          {(
+            [
+              { id: 'today', label: 'Harian' },
+              { id: 'weekly', label: 'Mingguan' },
+              { id: 'month', label: 'Bulanan' },
+            ] as const
+          ).map((p) => {
+            const active = activePreset === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => applyPreset(p.id)}
+                className={`px-3 h-8 rounded-lg border font-semibold transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-accent text-white border-accent'
+                    : 'bg-[#F6F7F5] text-[#141715] border-[#E4E6E2] hover:bg-[#EEF0EC]'
+                }`}
+              >
+                {p.label}
+              </button>
+            );
+          })}
           <button
             type="button"
-            onClick={applyManualRange}
-            className={`h-9 px-3.5 rounded-lg font-bold transition-colors cursor-pointer ${
-              isDirtyDate
-                ? 'bg-accent text-white shadow-xs'
-                : 'bg-[#EBF3EE] text-accent border border-[#D1E3D8] hover:bg-[#DDECE3]'
-            }`}
+            onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
+            className="px-3 h-8 rounded-lg border border-[#D4D8D1] bg-white text-[#141715] font-semibold inline-flex items-center gap-1 hover:bg-[#F6F7F5] cursor-pointer"
+            title="Urutkan tanggal"
           >
-            Terapkan
+            <ArrowDownUp className="w-3.5 h-3.5 text-accent" />
+            <span>{sortOrder === 'desc' ? 'Terbaru' : 'Terlama'}</span>
           </button>
-          {isDirtyDate && (
-            <span className="text-[11px] text-[#92400E] font-medium">
-              Klik Terapkan untuk memfilter
-            </span>
-          )}
-          <div className="flex items-center gap-1.5 ml-auto">
-            {(
-              [
-                { id: 'today', label: 'Hari Ini' },
-                { id: '7d', label: '7 Hari' },
-                { id: 'month', label: 'Bulan Ini' },
-              ] as const
-            ).map((p) => {
-              const active = activePreset === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => applyPreset(p.id)}
-                  className={`px-3 h-8 rounded-lg border font-semibold transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-accent text-white border-accent'
-                      : 'bg-[#F6F7F5] text-[#141715] border-[#E4E6E2] hover:bg-[#EEF0EC]'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              );
-            })}
-          </div>
         </div>
+      </div>
+
+      {tab === 'global_ledger' && (
+        <FinanceLedger
+          mode="reports"
+          state={state}
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          sortOrder={sortOrder}
+        />
       )}
 
       {tab === 'performance' && (
@@ -808,7 +885,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </div>
           </div>
           <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5">
-            <h3 className="font-bold text-[15px] mb-4">Grafik Pengunjung Harian</h3>
+            <h3 className="font-bold text-[15px] mb-4">
+              Grafik Pengunjung ({sortOrder === 'desc' ? 'Terbaru → Terlama' : 'Terlama → Terbaru'})
+            </h3>
             <div className="overflow-x-auto pb-2">
               <div className="flex items-end gap-2 min-w-[360px] h-56 border-b border-[#E4E6E2] pb-2">
                 {dailySeries.map((d) => {
@@ -1462,7 +1541,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                 {formatRupiah(totalShiftDiffNet)}
               </div>
               <div className="text-[11px] text-[#7A827D] tabular-nums mt-0.5">
-                Lebih {formatRupiah(totalShiftDiffPlus)} · Kurang {formatRupiah(Math.abs(totalShiftDiffMinus))}
+                Lebih {formatRupiah(totalShiftDiffPlus)} · Kurang{' '}
+                {formatRupiah(Math.abs(totalShiftDiffMinus))}
               </div>
             </div>
             <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
@@ -1482,9 +1562,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           {allPendingShiftReviewCount > 0 && (
             <div className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[12px] text-[#991B1B] flex items-center gap-2 font-semibold">
               <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>
-                Ada {allPendingShiftReviewCount} tutup shift berstatus Perlu Review.
-              </span>
+              <span>Ada {allPendingShiftReviewCount} tutup shift berstatus Perlu Review.</span>
             </div>
           )}
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
