@@ -1,27 +1,15 @@
 export type UserMode = 'cashier' | 'owner';
-
 export type StockType = 'finished' | 'recipe' | 'bundle';
-
 export type SalesChannel = 'offline' | 'grabfood' | 'gofood' | 'shopeefood';
-
 export type OnlineChannel = Exclude<SalesChannel, 'offline'>;
-
 export type PrintStation = 'customer' | 'kitchen' | 'bar';
-
 export type PaperWidth = '58mm' | '57x40mm';
-
 export type PrintMethod = 'rawbt' | 'browser';
-
 export type PaymentMethod = 'cash' | 'qris' | 'transfer';
-
 export type StockLevel = 'critical' | 'warning' | 'safe';
-
 export type CostMethod = 'latest' | 'average';
-
 export type ConsignmentPaymentMethod = 'unpaid' | 'cash' | 'transfer' | 'qris';
-
 export type TaxMode = 'exempt' | 'inclusive' | 'exclusive';
-
 export type SidebarRoute =
   | 'pos'
   | 'purchases'
@@ -38,21 +26,17 @@ export type SidebarRoute =
   | 'shift'
   | 'reports'
   | 'settings';
-
 export interface CategoryRecord {
   id: string;
   name: string;
   slug: string; // e.g., air, eskop, food, hot, ice
 }
-
 export interface OnlineChannelRule {
   mode: 'markup_pct' | 'manual';
   markupPct: number;
   manualPrice: number;
 }
-
 export type ChannelPricingMap = Record<OnlineChannel, OnlineChannelRule>;
-
 export interface Ingredient {
   id: string;
   sku: string;
@@ -65,17 +49,14 @@ export interface Ingredient {
   latest_cost_per_unit?: number; // Harga beli terbaru
   updatedAt: string;
 }
-
 export interface RecipeComponent {
   ingredientId: string;
   qty: number;
 }
-
 export interface BundleComponent {
   itemId: string; // References a finished or recipe MenuItem
   qty: number;
 }
-
 export interface MenuItem {
   id: string;
   sku: string;
@@ -108,27 +89,25 @@ export interface MenuItem {
   unit: string;
   updatedAt: string;
 }
-
 export interface PromoRecord {
   id: string;
   name: string;
   code: string;
   discountPct: number; // e.g. 15 means -15%
   targetItemId: string | 'all';
+  targetItemIds?: string[]; // Dipakai saat promo berlaku untuk beberapa menu terpilih
   channels: SalesChannel[]; // Which channels this promo applies to
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
   active: boolean;
   createdAt: string;
 }
-
 export interface ItemModifiers {
   size?: 'Reg' | 'Lrg';
   ice?: 'Normal' | 'Less' | 'No Ice';
   sugar?: 'Normal' | 'Less' | 'No Sugar';
   note?: string;
 }
-
 export interface CartItem {
   cartKey: string;
   itemId: string;
@@ -143,7 +122,6 @@ export interface CartItem {
   promo_label?: string;
   modifiers: ItemModifiers;
 }
-
 export interface HeldBill {
   id: string;
   label: string;
@@ -154,7 +132,6 @@ export interface HeldBill {
   createdAt: string;
   createdBy: string;
 }
-
 export interface BundleDeductionSnapshot {
   itemId: string;
   name: string;
@@ -164,7 +141,6 @@ export interface BundleDeductionSnapshot {
   raw_deducted?: number;
   recipe_snapshot?: RecipeComponent[];
 }
-
 export interface TransactionItem {
   itemId: string;
   name: string;
@@ -187,7 +163,6 @@ export interface TransactionItem {
   recipe_snapshot?: RecipeComponent[];
   bundle_deductions?: BundleDeductionSnapshot[];
 }
-
 export interface Transaction {
   id: string;
   orderNo: string;
@@ -218,7 +193,6 @@ export interface Transaction {
   createdAt: string;
   synced: boolean;
 }
-
 export interface CashMovement {
   id: string;
   shiftId: string;
@@ -229,7 +203,6 @@ export interface CashMovement {
   actor: string;
   createdAt: string;
 }
-
 export interface FinanceEntry {
   id: string;
   type: 'income' | 'expense';
@@ -243,7 +216,6 @@ export interface FinanceEntry {
   actor: string;
   createdAt: string;
 }
-
 export interface SupplierPurchase {
   id: string;
   supplierName: string;
@@ -267,7 +239,6 @@ export interface SupplierPurchase {
   actor: string;
   createdAt: string;
 }
-
 export interface StaffMember {
   id: string;
   name: string;
@@ -281,7 +252,6 @@ export interface StaffMember {
   isDemoCode?: boolean;
   createdAt: string;
 }
-
 export interface ConsignmentRecord {
   id: string;
   consignorName: string;
@@ -300,7 +270,6 @@ export interface ConsignmentRecord {
   createdAt: string;
   updatedAt: string;
 }
-
 export interface StockLogEntry {
   id: string;
   targetType: 'ingredient' | 'finished' | 'recipe';
@@ -315,9 +284,7 @@ export interface StockLogEntry {
   actor: string;
   createdAt: string;
 }
-
 export type ReimbursementMethod = 'tunai' | 'transfer' | 'potong_gaji' | 'lainnya';
-
 export interface ShiftReimbursement {
   id: string;
   amount: number;
@@ -326,7 +293,6 @@ export interface ShiftReimbursement {
   recordedAt: string;
   recordedBy: string;
 }
-
 export interface Shift {
   id: string;
   cashierName: string;
@@ -347,7 +313,6 @@ export interface Shift {
   note?: string;
   status: 'open' | 'closed';
 }
-
 export interface AuditLog {
   id: string;
   action:
@@ -405,7 +370,6 @@ export interface AuditLog {
   detail: string;
   createdAt: string;
 }
-
 export interface PrinterStationConfig {
   enabled: boolean;
   paperWidth: PaperWidth;
@@ -414,7 +378,6 @@ export interface PrinterStationConfig {
   connectionLabel?: string;
   lastTestedAt?: string;
 }
-
 export interface OutletSettings {
   tenantId: string;
   outletName: string;
@@ -437,7 +400,6 @@ export interface OutletSettings {
   demoModeEnabled?: boolean;
   printers: Record<PrintStation, PrinterStationConfig>;
 }
-
 export interface OfflineQueueEntry {
   id: string;
   tenantId: string;
@@ -450,7 +412,6 @@ export interface OfflineQueueEntry {
   synced: boolean;
   retries: number;
 }
-
 export interface AppState {
   categories: CategoryRecord[];
   ingredients: Ingredient[];
@@ -469,7 +430,6 @@ export interface AppState {
   settings: OutletSettings;
   orderSequence: number;
 }
-
 export interface PinAuthState {
   salt: string;
   hash: string;
@@ -477,7 +437,6 @@ export interface PinAuthState {
   lockedUntil: number | null;
   lockCount: number;
 }
-
 export interface ThermalTicket {
   station: PrintStation;
   label: string;
