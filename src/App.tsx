@@ -90,6 +90,27 @@ const ROUTE_TITLES: Record<SidebarRoute, string> = {
   settings: 'Pengaturan',
 };
 
+const DELETED_IDS_KEY = 'kasirin_deleted_ids_v1';
+
+function loadDeletedIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(DELETED_IDS_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw) as string[];
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveDeletedIds(ids: Set<string>) {
+  try {
+    localStorage.setItem(DELETED_IDS_KEY, JSON.stringify(Array.from(ids).slice(-500)));
+  } catch {
+    // Abaikan jika storage penuh
+  }
+}
+
 function makeCartKey(itemId: string, modifiers: ItemModifiers): string {
   return [
     itemId,
@@ -195,6 +216,7 @@ export default function App() {
   const lastActivityRef = useRef<number>(Date.now());
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
+  const deletedIdsRef = useRef<Set<string>>(loadDeletedIds());
 
   const brandSlug = useMemo(() => {
     const urlBrand =
@@ -210,6 +232,39 @@ export default function App() {
       setToastMsg((prev) => (prev === msg ? '' : prev));
     }, 2600);
   }, []);
+
+  const refreshQueueCount = useCallback(async () => {
+    const q = await getOfflineQueue();
+    setPendingSyncCount(q.filter((e) => !e.synced).length);
+  }, []);
+
+  const markDeletedId = useCallback((id: string) => {
+    deletedIdsRef.current.add(id);
+    saveDeletedIds(deletedIdsRef.current);
+  }, []);
+
+  const syncMutation = useCallback(
+    (
+      collection: string,
+      operation: 'create' | 'update' | 'delete',
+      docId: string,
+      payload: unknown,
+      role: UserMode = mode
+    ) => {
+      if (operation === 'delete') {
+        markDeletedId(docId);
+      }
+      void queueTenantMutation({
+        tenantId: brandSlug,
+        collection,
+        operation,
+        role,
+        docId,
+        payload,
+      }).then(() => refreshQueueCount());
+    },
+    [brandSlug, mode, markDeletedId, refreshQueueCount]
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -278,34 +333,35 @@ export default function App() {
     );
   }, [sessionStaff, state.staff, activeStaffId, state.settings.cashierName]);
 
-  const refreshQueueCount = useCallback(async () => {
-    const q = await getOfflineQueue();
-    setPendingSyncCount(q.filter((e) => !e.synced).length);
-  }, []);
-
   useEffect(() => {
     if (!hydrated) return;
     return subscribeTenantCollections(
       brandSlug,
       (colName, rows) => {
         if (!rows.length) return;
+        const aliveRows = rows.filter((r) => {
+          const id = String((r as { id?: unknown }).id || '');
+          return !id || !deletedIdsRef.current.has(id);
+        });
+        if (!aliveRows.length && colName !== 'settings') return;
+
         setState((prev) => {
           if (colName === 'items') {
-            const remote = rows as unknown as MenuItem[];
+            const remote = aliveRows as unknown as MenuItem[];
             return {
               ...prev,
               items: mergeById(prev.items, remote, (r) => toMillis(r.updatedAt), true),
             };
           }
           if (colName === 'ingredients') {
-            const remote = rows as unknown as AppState['ingredients'];
+            const remote = aliveRows as unknown as AppState['ingredients'];
             return {
               ...prev,
               ingredients: mergeById(prev.ingredients, remote, (r) => toMillis(r.updatedAt)),
             };
           }
           if (colName === 'transactions') {
-            const remote = rows as unknown as Transaction[];
+            const remote = aliveRows as unknown as Transaction[];
             const merged = mergeById(
               prev.transactions,
               remote,
@@ -321,7 +377,7 @@ export default function App() {
             return { ...prev, transactions: merged };
           }
           if (colName === 'shifts') {
-            const remote = rows as unknown as AppState['shifts'];
+            const remote = aliveRows as unknown as AppState['shifts'];
             const merged = mergeById(
               prev.shifts,
               remote,
@@ -331,21 +387,21 @@ export default function App() {
             return { ...prev, shifts: merged };
           }
           if (colName === 'categories') {
-            const remote = rows as unknown as AppState['categories'];
+            const remote = aliveRows as unknown as AppState['categories'];
             return {
               ...prev,
               categories: mergeById(prev.categories, remote, () => 0),
             };
           }
           if (colName === 'promos') {
-            const remote = rows as unknown as AppState['promos'];
+            const remote = aliveRows as unknown as AppState['promos'];
             return {
               ...prev,
               promos: mergeById(prev.promos, remote, (r) => toMillis(r.createdAt), true),
             };
           }
           if (colName === 'supplierPurchases') {
-            const remote = rows as unknown as AppState['supplierPurchases'];
+            const remote = aliveRows as unknown as AppState['supplierPurchases'];
             const merged = mergeById(
               prev.supplierPurchases,
               remote,
@@ -355,7 +411,7 @@ export default function App() {
             return { ...prev, supplierPurchases: merged };
           }
           if (colName === 'financeEntries') {
-            const remote = rows as unknown as AppState['financeEntries'];
+            const remote = aliveRows as unknown as AppState['financeEntries'];
             const merged = mergeById(
               prev.financeEntries,
               remote,
@@ -365,7 +421,7 @@ export default function App() {
             return { ...prev, financeEntries: merged };
           }
           if (colName === 'staff') {
-            const remote = rows as unknown as StaffMember[];
+            const remote = aliveRows as unknown as StaffMember[];
             const merged = mergeById(
               prev.staff,
               remote,
@@ -380,7 +436,7 @@ export default function App() {
             return { ...prev, staff: merged };
           }
           if (colName === 'consignments') {
-            const remote = rows as unknown as ConsignmentRecord[];
+            const remote = aliveRows as unknown as ConsignmentRecord[];
             const merged = mergeById(
               prev.consignments,
               remote,
@@ -424,6 +480,7 @@ export default function App() {
           toast(`Sync otomatis: ${res.syncedCount} perubahan terkirim.`);
         }
       } catch {
+        // Abaikan error sementara saat offline
       }
     };
     const onOnline = () => {
@@ -742,11 +799,13 @@ export default function App() {
     visitorCount: number;
   }) => {
     if (!activeShift || cart.length === 0) return;
+    const current = stateRef.current;
     const nowIso = new Date().toISOString();
-    const orderNo = buildOrderNumber(state.orderSequence);
-    const nextIngredients = state.ingredients.map((i) => ({ ...i }));
-    const nextItems = state.items.map((i) => ({ ...i }));
+    const orderNo = buildOrderNumber(current.orderSequence);
+    const nextIngredients = current.ingredients.map((i) => ({ ...i }));
+    const nextItems = current.items.map((i) => ({ ...i }));
     const newStockLogs: StockLogEntry[] = [];
+
     const pushLog = (
       targetType: StockLogEntry['targetType'],
       targetId: string,
@@ -783,12 +842,7 @@ export default function App() {
         m.stock = Math.max(0, m.stock - qty);
         m.updatedAt = nowIso;
         pushLog('finished', m.id, m.name, m.unit, -qty, m.stock, labelNote);
-        return {
-          itemId: m.id,
-          name: m.name,
-          stock_type: 'finished',
-          qty,
-        };
+        return { itemId: m.id, name: m.name, stock_type: 'finished', qty };
       }
       const batchUsed = Math.min(m.batch_stock || 0, qty);
       const rawUsed = qty - batchUsed;
@@ -829,7 +883,7 @@ export default function App() {
     const txItems: TransactionItem[] = cart.map((c) => {
       const master = nextItems.find((i) => i.id === c.itemId);
       const hppSnapshot = master
-        ? calculateItemHpp(master, state.items, state.ingredients)
+        ? calculateItemHpp(master, current.items, current.ingredients)
         : 0;
       if (!master) {
         return {
@@ -893,7 +947,7 @@ export default function App() {
       };
     });
 
-    const taxSummary = calculateCartTax(cart, payload.discount, state.items, state.settings);
+    const taxSummary = calculateCartTax(cart, payload.discount, current.items, current.settings);
     const enrichedTxItems: TransactionItem[] = txItems.map((ti, idx) => {
       const lineTax = taxSummary.byIndex[idx];
       return {
@@ -906,13 +960,13 @@ export default function App() {
     });
     const subtotal = taxSummary.subtotal;
     const afterDiscount = taxSummary.afterDiscount;
-    const taxEnabled = state.settings.taxEnabled;
-    const taxRatePct = taxEnabled ? Math.max(0, state.settings.taxRatePct) : 0;
+    const taxEnabled = current.settings.taxEnabled;
+    const taxRatePct = taxEnabled ? Math.max(0, current.settings.taxRatePct) : 0;
     const taxAmount = taxSummary.taxAmount;
     const dppAmount = taxSummary.dppAmount;
     const total = taxSummary.total;
     const assignedStaff =
-      state.staff.find((s) => s.id === payload.staffId) || activeStaff || null;
+      current.staff.find((s) => s.id === payload.staffId) || activeStaff || null;
     const commissionRatePct = assignedStaff?.commissionPct || 0;
     const commissionAmount = Math.round((afterDiscount * commissionRatePct) / 100);
     const visitorCount = Math.max(1, Math.round(payload.visitorCount || 1));
@@ -933,15 +987,14 @@ export default function App() {
       subtotal,
       discount: taxSummary.discount,
       dppAmount,
-      taxName: taxAmount > 0 ? state.settings.taxName : undefined,
+      taxName: taxAmount > 0 ? current.settings.taxName : undefined,
       taxRatePct: taxAmount > 0 ? taxRatePct : undefined,
       taxInclusive: taxAmount > 0 ? taxSummary.hasInclusive && !taxSummary.hasExclusive : undefined,
       taxAmount: taxAmount > 0 ? taxAmount : undefined,
       total,
       paymentMethod: payload.paymentMethod,
       amountPaid: payload.amountPaid,
-      change:
-        payload.paymentMethod === 'cash' ? Math.max(0, payload.amountPaid - total) : 0,
+      change: payload.paymentMethod === 'cash' ? Math.max(0, payload.amountPaid - total) : 0,
       status: 'completed',
       createdAt: nowIso,
       synced: false,
@@ -956,37 +1009,16 @@ export default function App() {
       orderSequence: prev.orderSequence + 1,
     }));
 
-    void queueTenantMutation({
-      tenantId: brandSlug,
-      collection: 'transactions',
-      operation: 'create',
-      role: mode,
-      docId: tx.id,
-      payload: tx,
-    }).then(() => refreshQueueCount());
-
+    syncMutation('transactions', 'create', tx.id, tx);
     for (const item of nextItems) {
-      if (item.stock_type === 'finished' || item.stock_type === 'recipe') {
-        void queueTenantMutation({
-          tenantId: brandSlug,
-          collection: 'items',
-          operation: 'update',
-          role: mode,
-          docId: item.id,
-          payload: item,
-        }).then(() => refreshQueueCount());
+      if (item.updatedAt === nowIso && (item.stock_type === 'finished' || item.stock_type === 'recipe')) {
+        syncMutation('items', 'update', item.id, item);
       }
     }
-
     for (const ing of nextIngredients) {
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'ingredients',
-        operation: 'update',
-        role: mode,
-        docId: ing.id,
-        payload: ing,
-      }).then(() => refreshQueueCount());
+      if (ing.updatedAt === nowIso) {
+        syncMutation('ingredients', 'update', ing.id, ing);
+      }
     }
 
     setCart([]);
@@ -1003,130 +1035,137 @@ export default function App() {
       description: `Transaksi ${formatRupiah(tx.total)} akan dibatalkan & stok dikembalikan otomatis.`,
       onAuthorized: () => {
         const nowIso = new Date().toISOString();
-        setState((prev) => {
-          const nextItems = prev.items.map((i) => ({ ...i }));
-          const nextIngredients = prev.ingredients.map((i) => ({ ...i }));
-          const logs: StockLogEntry[] = [];
-          const restoreChild = (
-            itemId: string,
-            stockType: 'finished' | 'recipe',
-            qty: number,
-            batchDeducted?: number,
-            rawDeducted?: number,
-            recipeSnap?: TransactionItem['recipe_snapshot']
-          ) => {
-            const m = nextItems.find((x) => x.id === itemId);
-            if (!m) return;
-            if (stockType === 'finished') {
-              m.stock += qty;
+        const prev = stateRef.current;
+        const nextItems = prev.items.map((i) => ({ ...i }));
+        const nextIngredients = prev.ingredients.map((i) => ({ ...i }));
+        const logs: StockLogEntry[] = [];
+
+        const restoreChild = (
+          itemId: string,
+          stockType: 'finished' | 'recipe',
+          qty: number,
+          batchDeducted?: number,
+          rawDeducted?: number,
+          recipeSnap?: TransactionItem['recipe_snapshot']
+        ) => {
+          const m = nextItems.find((x) => x.id === itemId);
+          if (!m) return;
+          if (stockType === 'finished') {
+            m.stock += qty;
+            m.updatedAt = nowIso;
+            logs.push({
+              id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              targetType: 'finished',
+              targetId: m.id,
+              targetName: m.name,
+              unit: m.unit,
+              direction: 'in',
+              reason: 'void',
+              qtyChange: qty,
+              balanceAfter: m.stock,
+              note: `Void ${tx.orderNo}: ${reason}`,
+              actor: 'Owner',
+              createdAt: nowIso,
+            });
+          } else {
+            if (batchDeducted && batchDeducted > 0) {
+              m.batch_stock += batchDeducted;
+              m.updatedAt = nowIso;
               logs.push({
                 id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                targetType: 'finished',
+                targetType: 'recipe',
                 targetId: m.id,
-                targetName: m.name,
+                targetName: `${m.name} (Batch)`,
                 unit: m.unit,
                 direction: 'in',
                 reason: 'void',
-                qtyChange: qty,
-                balanceAfter: m.stock,
-                note: `Void ${tx.orderNo}: ${reason}`,
+                qtyChange: batchDeducted,
+                balanceAfter: m.batch_stock,
+                note: `Void ${tx.orderNo}`,
                 actor: 'Owner',
                 createdAt: nowIso,
               });
-            } else {
-              if (batchDeducted && batchDeducted > 0) {
-                m.batch_stock += batchDeducted;
+            }
+            const rList = recipeSnap || m.recipe;
+            if (rawDeducted && rawDeducted > 0 && rList) {
+              rList.forEach((comp) => {
+                const ing = nextIngredients.find((ig) => ig.id === comp.ingredientId);
+                if (!ing) return;
+                const addBack = comp.qty * rawDeducted;
+                ing.stock += addBack;
+                ing.updatedAt = nowIso;
                 logs.push({
                   id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                  targetType: 'recipe',
-                  targetId: m.id,
-                  targetName: `${m.name} (Batch)`,
-                  unit: m.unit,
+                  targetType: 'ingredient',
+                  targetId: ing.id,
+                  targetName: ing.name,
+                  unit: ing.unit,
                   direction: 'in',
                   reason: 'void',
-                  qtyChange: batchDeducted,
-                  balanceAfter: m.batch_stock,
+                  qtyChange: addBack,
+                  balanceAfter: ing.stock,
                   note: `Void ${tx.orderNo}`,
                   actor: 'Owner',
                   createdAt: nowIso,
                 });
-              }
-              const rList = recipeSnap || m.recipe;
-              if (rawDeducted && rawDeducted > 0 && rList) {
-                rList.forEach((comp) => {
-                  const ing = nextIngredients.find((ig) => ig.id === comp.ingredientId);
-                  if (!ing) return;
-                  const addBack = comp.qty * rawDeducted;
-                  ing.stock += addBack;
-                  logs.push({
-                    id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                    targetType: 'ingredient',
-                    targetId: ing.id,
-                    targetName: ing.name,
-                    unit: ing.unit,
-                    direction: 'in',
-                    reason: 'void',
-                    qtyChange: addBack,
-                    balanceAfter: ing.stock,
-                    note: `Void ${tx.orderNo}`,
-                    actor: 'Owner',
-                    createdAt: nowIso,
-                  });
-                });
-              }
-            }
-          };
-          tx.items.forEach((ti) => {
-            if (ti.stock_type === 'bundle' && ti.bundle_deductions?.length) {
-              ti.bundle_deductions.forEach((bd) => {
-                restoreChild(
-                  bd.itemId,
-                  bd.stock_type,
-                  bd.qty,
-                  bd.batch_deducted,
-                  bd.raw_deducted,
-                  bd.recipe_snapshot
-                );
               });
-            } else if (ti.stock_type === 'finished' || ti.stock_type === 'recipe') {
-              restoreChild(
-                ti.itemId,
-                ti.stock_type,
-                ti.qty,
-                ti.batch_deducted,
-                ti.raw_deducted,
-                ti.recipe_snapshot
-              );
             }
-          });
-          const voidedTx: Transaction = {
-            ...tx,
-            status: 'voided',
-            voidReason: reason,
-            voidedAt: nowIso,
-          };
-          void queueTenantMutation({
-            tenantId: brandSlug,
-            collection: 'transactions',
-            operation: 'update',
-            role: 'owner',
-            docId: tx.id,
-            payload: voidedTx,
-          }).then(() => refreshQueueCount());
-          return {
-            ...prev,
-            items: nextItems,
-            ingredients: nextIngredients,
-            stockLogs: [...logs, ...prev.stockLogs].slice(0, 500),
-            transactions: prev.transactions.map((t) => (t.id === tx.id ? voidedTx : t)),
-            auditLogs: appendAudit(
-              prev,
-              'void_transaction',
-              'Owner',
-              `Void ${tx.orderNo} (${formatRupiah(tx.total)}). Alasan: ${reason}`
-            ),
-          };
+          }
+        };
+
+        tx.items.forEach((ti) => {
+          if (ti.stock_type === 'bundle' && ti.bundle_deductions?.length) {
+            ti.bundle_deductions.forEach((bd) => {
+              restoreChild(
+                bd.itemId,
+                bd.stock_type,
+                bd.qty,
+                bd.batch_deducted,
+                bd.raw_deducted,
+                bd.recipe_snapshot
+              );
+            });
+          } else if (ti.stock_type === 'finished' || ti.stock_type === 'recipe') {
+            restoreChild(
+              ti.itemId,
+              ti.stock_type,
+              ti.qty,
+              ti.batch_deducted,
+              ti.raw_deducted,
+              ti.recipe_snapshot
+            );
+          }
         });
+
+        const voidedTx: Transaction = {
+          ...tx,
+          status: 'voided',
+          voidReason: reason,
+          voidedAt: nowIso,
+        };
+
+        setState((curr) => ({
+          ...curr,
+          items: nextItems,
+          ingredients: nextIngredients,
+          stockLogs: [...logs, ...curr.stockLogs].slice(0, 500),
+          transactions: curr.transactions.map((t) => (t.id === tx.id ? voidedTx : t)),
+          auditLogs: appendAudit(
+            curr,
+            'void_transaction',
+            'Owner',
+            `Void ${tx.orderNo} (${formatRupiah(tx.total)}). Alasan: ${reason}`
+          ),
+        }));
+
+        syncMutation('transactions', 'update', tx.id, voidedTx, 'owner');
+        nextItems.forEach((it) => {
+          if (it.updatedAt === nowIso) syncMutation('items', 'update', it.id, it, 'owner');
+        });
+        nextIngredients.forEach((ig) => {
+          if (ig.updatedAt === nowIso) syncMutation('ingredients', 'update', ig.id, ig, 'owner');
+        });
+
         toast(`Transaksi ${tx.orderNo} di-void.`);
       },
     });
@@ -1138,23 +1177,21 @@ export default function App() {
     channelPricing: ChannelPricingMap,
     taxMode: TaxMode
   ): { ok: boolean; error?: string } => {
-    const target = state.items.find((i) => i.id === itemId);
+    const current = stateRef.current;
+    const target = current.items.find((i) => i.id === itemId);
     if (!target) {
       return { ok: false, error: 'Item tidak ditemukan di database lokal.' };
     }
     const nowIso = new Date().toISOString();
-    const updatedItems = state.items.map((i) =>
-      i.id === itemId
-        ? {
-            ...i,
-            sell_price: offlinePrice,
-            channel_pricing: channelPricing,
-            taxMode,
-            updatedAt: nowIso,
-          }
-        : i
-    );
-    const updatedDoc = updatedItems.find((i) => i.id === itemId);
+    const updatedDoc: MenuItem = {
+      ...target,
+      sell_price: offlinePrice,
+      channel_pricing: channelPricing,
+      taxMode,
+      updatedAt: nowIso,
+    };
+    const updatedItems = current.items.map((i) => (i.id === itemId ? updatedDoc : i));
+
     setState((prev) => ({
       ...prev,
       items: updatedItems,
@@ -1165,29 +1202,15 @@ export default function App() {
         `Update harga 4 channel "${target.name}" · Offline ${formatRupiah(offlinePrice)} · Pajak: ${taxMode}.`
       ),
     }));
-    setCart((prev) => recomputeCart(prev, channel, updatedItems, state.promos));
-    void queueTenantMutation({
-      tenantId: brandSlug,
-      collection: 'items',
-      operation: 'update',
-      role: 'owner',
-      docId: itemId,
-      payload: (updatedDoc || {
-        id: itemId,
-        sell_price: offlinePrice,
-        channel_pricing: channelPricing,
-        taxMode,
-        updatedAt: nowIso,
-      }) as unknown as Record<string, unknown>,
-    }).then(() => refreshQueueCount());
-    void queueTenantMutation({
-      tenantId: brandSlug,
-      collection: 'pricing_changes',
-      operation: 'update',
-      role: 'owner',
-      docId: itemId,
-      payload: { offlinePrice, channelPricing, taxMode, updatedAt: nowIso },
-    }).then(() => refreshQueueCount());
+    setCart((prev) => recomputeCart(prev, channel, updatedItems, current.promos));
+    syncMutation('items', 'update', itemId, updatedDoc, 'owner');
+    syncMutation(
+      'pricing_changes',
+      'update',
+      itemId,
+      { offlinePrice, channelPricing, taxMode, updatedAt: nowIso },
+      'owner'
+    );
     toast(`Harga "${target.name}" diperbarui di semua channel.`);
     return { ok: true };
   };
@@ -1211,14 +1234,7 @@ export default function App() {
         `Buka shift dengan modal ${formatRupiah(openingCash)}.`
       ),
     }));
-    void queueTenantMutation({
-      tenantId: brandSlug,
-      collection: 'shifts',
-      operation: 'create',
-      role: mode,
-      docId: newShift.id,
-      payload: newShift,
-    }).then(() => refreshQueueCount());
+    syncMutation('shifts', 'create', newShift.id, newShift);
     toast(`Shift ${cashierName} dibuka.`);
   };
 
@@ -1259,14 +1275,7 @@ export default function App() {
         }`
       ),
     }));
-    void queueTenantMutation({
-      tenantId: brandSlug,
-      collection: 'shifts',
-      operation: 'update',
-      role: mode,
-      docId: closedShift.id,
-      payload: closedShift,
-    }).then(() => refreshQueueCount());
+    syncMutation('shifts', 'update', closedShift.id, closedShift);
     toast(
       hasDiff
         ? 'Shift ditutup (SELISIH / PERLU REVIEW). Notifikasi dikirim ke Owner.'
@@ -1276,7 +1285,8 @@ export default function App() {
 
   const handleRequestCloseShift = (actualCash: number, note: string, diffReason?: string) => {
     if (!activeShift) return;
-    const cashSales = state.transactions
+    const current = stateRef.current;
+    const cashSales = current.transactions
       .filter(
         (t) =>
           t.shiftId === activeShift.id &&
@@ -1284,10 +1294,10 @@ export default function App() {
           t.status === 'completed'
       )
       .reduce((s, t) => s + t.total, 0);
-    const cashIn = state.cashMovements
+    const cashIn = current.cashMovements
       .filter((m) => m.shiftId === activeShift.id && m.type === 'in')
       .reduce((s, m) => s + m.amount, 0);
-    const cashOut = state.cashMovements
+    const cashOut = current.cashMovements
       .filter((m) => m.shiftId === activeShift.id && m.type === 'out')
       .reduce((s, m) => s + m.amount, 0);
     const expectedCash = activeShift.openingCash + cashSales + cashIn - cashOut;
@@ -1302,7 +1312,7 @@ export default function App() {
   const handleMarkShiftReviewed = (shiftId: string) => {
     if (mode !== 'owner') return;
     const nowIso = new Date().toISOString();
-    const existing = state.shifts.find((s) => s.id === shiftId);
+    const existing = stateRef.current.shifts.find((s) => s.id === shiftId);
     const updatedShift = existing
       ? {
           ...existing,
@@ -1324,14 +1334,7 @@ export default function App() {
       ),
     }));
     if (updatedShift) {
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'shifts',
-        operation: 'update',
-        role: 'owner',
-        docId: shiftId,
-        payload: updatedShift,
-      }).then(() => refreshQueueCount());
+      syncMutation('shifts', 'update', shiftId, updatedShift, 'owner');
     }
   };
 
@@ -1366,39 +1369,43 @@ export default function App() {
       recordedAt: nowIso,
       recordedBy: 'Owner',
     };
-    setState((prev) => {
-      const target = prev.shifts.find((s) => s.id === payload.shiftId);
-      const existingTotal = (target?.reimbursements || []).reduce((sum, r) => sum + r.amount, 0);
-      const absDiff = Math.abs(target?.cashDiff || 0);
-      const newRemaining = Math.max(0, absDiff - (existingTotal + cleanAmount));
-      return {
-        ...prev,
-        shifts: prev.shifts.map((s) => {
-          if (s.id !== payload.shiftId) return s;
-          const nextReimb = [...(s.reimbursements || []), entry];
-          const shouldMarkReviewed = Boolean(payload.markReviewed && s.needsReview);
-          return {
-            ...s,
-            reimbursements: nextReimb,
-            ...(shouldMarkReviewed
-              ? {
-                  needsReview: false,
-                  diffApprovedByOwner: true,
-                  reviewStatus: 'SUDAH DIREVIEW' as const,
-                  reviewedAt: nowIso,
-                  reviewedBy: 'Owner',
-                }
-              : {}),
-          };
-        }),
-        auditLogs: appendAudit(
-          prev,
-          'shift_reimbursement_recorded',
-          'Owner',
-          `Penggantian kasir "${target?.cashierName || payload.shiftId}" sebesar ${formatRupiah(cleanAmount)} (${methodNames[payload.method]}). Sisa selisih: ${formatRupiah(newRemaining)}.`
-        ),
-      };
-    });
+
+    const current = stateRef.current;
+    const target = current.shifts.find((s) => s.id === payload.shiftId);
+    if (!target) {
+      toast('Data shift tidak ditemukan.');
+      return;
+    }
+
+    const existingTotal = (target.reimbursements || []).reduce((sum, r) => sum + r.amount, 0);
+    const absDiff = Math.abs(target.cashDiff || 0);
+    const newRemaining = Math.max(0, absDiff - (existingTotal + cleanAmount));
+    const shouldMarkReviewed = Boolean(payload.markReviewed && target.needsReview);
+    const updatedShift = {
+      ...target,
+      reimbursements: [...(target.reimbursements || []), entry],
+      ...(shouldMarkReviewed
+        ? {
+            needsReview: false,
+            diffApprovedByOwner: true,
+            reviewStatus: 'SUDAH DIREVIEW' as const,
+            reviewedAt: nowIso,
+            reviewedBy: 'Owner',
+          }
+        : {}),
+    };
+
+    setState((prev) => ({
+      ...prev,
+      shifts: prev.shifts.map((s) => (s.id === payload.shiftId ? updatedShift : s)),
+      auditLogs: appendAudit(
+        prev,
+        'shift_reimbursement_recorded',
+        'Owner',
+        `Penggantian kasir "${target.cashierName || payload.shiftId}" sebesar ${formatRupiah(cleanAmount)} (${methodNames[payload.method]}). Sisa selisih: ${formatRupiah(newRemaining)}.`
+      ),
+    }));
+    syncMutation('shifts', 'update', updatedShift.id, updatedShift, 'owner');
     toast('Penggantian kasir berhasil dicatat.');
   };
 
@@ -1415,8 +1422,7 @@ export default function App() {
     const actor =
       payload.staffName?.trim() ||
       (mode === 'owner' ? 'Owner' : activeShift?.cashierName || state.settings.cashierName);
-    const cmId =
-      payload.includeInCashDrawer && activeShift ? `cm_${Date.now()}` : undefined;
+    const cmId = payload.includeInCashDrawer && activeShift ? `cm_${Date.now()}` : undefined;
     const newEntry = {
       id: `fin_${Date.now()}`,
       type: payload.type,
@@ -1456,14 +1462,7 @@ export default function App() {
         )} (${payload.category})${cmId ? ' [Cash Drawer]' : ''}.`
       ),
     }));
-    void queueTenantMutation({
-      tenantId: brandSlug,
-      collection: 'financeEntries',
-      operation: 'create',
-      role: mode,
-      docId: newEntry.id,
-      payload: newEntry,
-    }).then(() => refreshQueueCount());
+    syncMutation('financeEntries', 'create', newEntry.id, newEntry);
   };
 
   const handleAddPurchase = (payload: {
@@ -1503,57 +1502,27 @@ export default function App() {
       actor,
     });
     setState(nextState);
+
     const latestPurchase = nextState.supplierPurchases[0];
     if (latestPurchase) {
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'supplierPurchases',
-        operation: 'create',
-        role: mode,
-        docId: latestPurchase.id,
-        payload: latestPurchase,
-      }).then(() => refreshQueueCount());
+      syncMutation('supplierPurchases', 'create', latestPurchase.id, latestPurchase);
     }
     if (payload.recordFinance && nextState.financeEntries[0]) {
       const latestFinance = nextState.financeEntries[0];
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'financeEntries',
-        operation: 'create',
-        role: mode,
-        docId: latestFinance.id,
-        payload: latestFinance,
-      }).then(() => refreshQueueCount());
+      syncMutation('financeEntries', 'create', latestFinance.id, latestFinance);
     }
     if (payload.targetType === 'ingredient') {
       const updatedIng = nextState.ingredients.find((i) => i.id === payload.targetId);
-      if (updatedIng) {
-        void queueTenantMutation({
-          tenantId: brandSlug,
-          collection: 'ingredients',
-          operation: 'update',
-          role: mode,
-          docId: updatedIng.id,
-          payload: updatedIng,
-        }).then(() => refreshQueueCount());
-      }
+      if (updatedIng) syncMutation('ingredients', 'update', updatedIng.id, updatedIng);
     } else {
       const updatedItem = nextState.items.find((i) => i.id === payload.targetId);
-      if (updatedItem) {
-        void queueTenantMutation({
-          tenantId: brandSlug,
-          collection: 'items',
-          operation: 'update',
-          role: mode,
-          docId: updatedItem.id,
-          payload: updatedItem,
-        }).then(() => refreshQueueCount());
-      }
+      if (updatedItem) syncMutation('items', 'update', updatedItem.id, updatedItem);
     }
   };
 
   const mgmtHandlers = {
     onOpenPriceEditor: (itemId: string) => setPriceEditorItemId(itemId),
+
     onAddIngredient: (p: {
       name: string;
       unit: string;
@@ -1564,7 +1533,7 @@ export default function App() {
       const nowIso = new Date().toISOString();
       const newIng = {
         id: `ing_${Date.now()}`,
-        sku: `BHN-${String(state.ingredients.length + 1).padStart(2, '0')}`,
+        sku: `BHN-${String(stateRef.current.ingredients.length + 1).padStart(2, '0')}`,
         ...p,
         updatedAt: nowIso,
       };
@@ -1573,73 +1542,57 @@ export default function App() {
         ingredients: [...prev.ingredients, newIng],
         auditLogs: appendAudit(prev, 'create_item', 'Owner', `Tambah bahan baku "${p.name}".`),
       }));
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'ingredients',
-        operation: 'create',
-        role: mode,
-        docId: newIng.id,
-        payload: newIng,
-      }).then(() => refreshQueueCount());
+      syncMutation('ingredients', 'create', newIng.id, newIng);
     },
+
     onAdjustIngredient: (payload: AdjustIngredientPayload) => {
       const nowIso = new Date().toISOString();
       const actor =
         mode === 'owner' ? 'Owner' : activeShift?.cashierName || state.settings.cashierName;
-      setState((prev) => {
-        const nextIngredients = prev.ingredients.map((ing) =>
-          ing.id === payload.id
-            ? {
-                ...ing,
-                name: payload.name,
-                sku: payload.sku || ing.sku,
-                unit: payload.unit,
-                stock: payload.nextStock,
-                min_stock: payload.min_stock,
-                avg_cost_per_unit: payload.avg_cost_per_unit,
-                updatedAt: nowIso,
-              }
-            : ing
-        );
-        const moveLog: StockLogEntry = {
-          id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          targetType: 'ingredient',
-          targetId: payload.id,
-          targetName: payload.name,
-          unit: payload.unit,
-          direction: payload.deltaQty >= 0 ? 'in' : 'out',
-          reason: 'opname',
-          qtyChange: payload.deltaQty,
-          balanceAfter: payload.nextStock,
-          note: `[${payload.mode.toUpperCase()}] ${payload.reason}`,
+      const target = stateRef.current.ingredients.find((ing) => ing.id === payload.id);
+      if (!target) return;
+
+      const updatedIngredient = {
+        ...target,
+        name: payload.name,
+        sku: payload.sku || target.sku,
+        unit: payload.unit,
+        stock: payload.nextStock,
+        min_stock: payload.min_stock,
+        avg_cost_per_unit: payload.avg_cost_per_unit,
+        updatedAt: nowIso,
+      };
+      const moveLog: StockLogEntry = {
+        id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        targetType: 'ingredient',
+        targetId: payload.id,
+        targetName: payload.name,
+        unit: payload.unit,
+        direction: payload.deltaQty >= 0 ? 'in' : 'out',
+        reason: 'opname',
+        qtyChange: payload.deltaQty,
+        balanceAfter: payload.nextStock,
+        note: `[${payload.mode.toUpperCase()}] ${payload.reason}`,
+        actor,
+        createdAt: nowIso,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        ingredients: prev.ingredients.map((ing) =>
+          ing.id === payload.id ? updatedIngredient : ing
+        ),
+        stockLogs: [moveLog, ...prev.stockLogs].slice(0, 500),
+        auditLogs: appendAudit(
+          prev,
+          'update_item',
           actor,
-          createdAt: nowIso,
-        };
-        return {
-          ...prev,
-          ingredients: nextIngredients,
-          stockLogs: [moveLog, ...prev.stockLogs].slice(0, 500),
-          auditLogs: appendAudit(
-            prev,
-            'update_item',
-            actor,
-            `Koreksi stok "${payload.name}" (${payload.deltaQty >= 0 ? `+${payload.deltaQty}` : payload.deltaQty} ${payload.unit} → ${payload.nextStock} ${payload.unit}). Alasan: ${payload.reason}`
-          ),
-        };
-      });
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'ingredients',
-        operation: 'update',
-        role: mode,
-        docId: payload.id,
-        payload: {
-          ...payload,
-          actor,
-          updatedAt: nowIso,
-        },
-      }).then(() => refreshQueueCount());
+          `Koreksi stok "${payload.name}" (${payload.deltaQty >= 0 ? `+${payload.deltaQty}` : payload.deltaQty} ${payload.unit} → ${payload.nextStock} ${payload.unit}). Alasan: ${payload.reason}`
+        ),
+      }));
+      syncMutation('ingredients', 'update', updatedIngredient.id, updatedIngredient);
     },
+
     onRestockIngredient: (
       id: string,
       addQty: number,
@@ -1649,27 +1602,26 @@ export default function App() {
       inputUnit?: string,
       conversionFactor?: number
     ) => {
-      setState((prev) =>
-        applyStockPurchase(prev, {
-          source: 'restock',
-          targetType: 'ingredient',
-          targetId: id,
-          inputQty: addQty,
-          inputUnit,
-          conversionFactor,
-          inputUnitPrice: unitCost,
-          costMethod,
-          note,
-          actor: 'Owner',
-        })
-      );
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'stock_movements',
-        operation: 'create',
-        role: mode,
-        docId: `restock_${Date.now()}_${id}`,
-        payload: {
+      const nextState = applyStockPurchase(stateRef.current, {
+        source: 'restock',
+        targetType: 'ingredient',
+        targetId: id,
+        inputQty: addQty,
+        inputUnit,
+        conversionFactor,
+        inputUnitPrice: unitCost,
+        costMethod,
+        note,
+        actor: 'Owner',
+      });
+      setState(nextState);
+      const updatedIng = nextState.ingredients.find((i) => i.id === id);
+      if (updatedIng) syncMutation('ingredients', 'update', id, updatedIng, 'owner');
+      syncMutation(
+        'stock_movements',
+        'create',
+        `restock_${Date.now()}_${id}`,
+        {
           targetType: 'ingredient',
           targetId: id,
           addQty,
@@ -1680,37 +1632,38 @@ export default function App() {
           conversionFactor,
           createdAt: new Date().toISOString(),
         },
-      }).then(() => refreshQueueCount());
+        'owner'
+      );
     },
+
     onUpdateIngredientMinStock: (id: string, minStock: number) => {
+      const nowIso = new Date().toISOString();
+      const target = stateRef.current.ingredients.find((i) => i.id === id);
+      if (!target) return;
+      const updated = { ...target, min_stock: minStock, updatedAt: nowIso };
       setState((prev) => ({
         ...prev,
-        ingredients: prev.ingredients.map((i) =>
-          i.id === id ? { ...i, min_stock: minStock } : i
-        ),
+        ingredients: prev.ingredients.map((i) => (i.id === id ? updated : i)),
+        auditLogs: appendAudit(prev, 'update_min_stock', 'Owner', `Ubah min_stock bahan (${minStock}).`),
+      }));
+      syncMutation('ingredients', 'update', id, updated, 'owner');
+    },
+
+    onDeleteIngredient: (id: string) => {
+      const target = stateRef.current.ingredients.find((i) => i.id === id);
+      setState((prev) => ({
+        ...prev,
+        ingredients: prev.ingredients.filter((i) => i.id !== id),
         auditLogs: appendAudit(
           prev,
-          'update_min_stock',
+          'delete_ingredient',
           'Owner',
-          `Ubah min_stock bahan (${minStock}).`
+          `Hapus bahan baku "${target?.name || id}".`
         ),
       }));
+      syncMutation('ingredients', 'delete', id, { id, deletedAt: new Date().toISOString() }, 'owner');
     },
-    onDeleteIngredient: (id: string) => {
-      setState((prev) => {
-        const target = prev.ingredients.find((i) => i.id === id);
-        return {
-          ...prev,
-          ingredients: prev.ingredients.filter((i) => i.id !== id),
-          auditLogs: appendAudit(
-            prev,
-            'delete_ingredient',
-            'Owner',
-            `Hapus bahan baku "${target?.name || id}".`
-          ),
-        };
-      });
-    },
+
     onSaveFinishedItem: (p: {
       id?: string;
       name: string;
@@ -1729,58 +1682,45 @@ export default function App() {
       const nowIso = new Date().toISOString();
       const docId = p.id || `item_${Date.now()}`;
       const isUpdate = Boolean(p.id);
-      let syncPayload: Record<string, unknown> = { ...p, updatedAt: nowIso };
-      setState((prev) => {
-        if (p.id) {
-          const existing = prev.items.find((it) => it.id === p.id);
-          const merged: MenuItem | undefined = existing
-            ? { ...existing, ...p, updatedAt: nowIso }
-            : undefined;
-          if (merged) syncPayload = merged as unknown as Record<string, unknown>;
-          return {
-            ...prev,
-            items: prev.items.map((it) =>
-              it.id === p.id ? { ...it, ...p, updatedAt: nowIso } : it
-            ),
-            auditLogs: appendAudit(prev, 'update_item', 'Owner', `Edit barang jadi "${p.name}".`),
+      const existing = p.id ? stateRef.current.items.find((it) => it.id === p.id) : undefined;
+      const record: MenuItem = existing
+        ? { ...existing, ...p, updatedAt: nowIso }
+        : {
+            id: docId,
+            sku: p.sku,
+            barcode: p.barcode,
+            name: p.name,
+            category: p.category,
+            stock_type: 'finished',
+            station: p.station,
+            sell_price: p.sell_price,
+            taxMode: p.taxMode,
+            channel_pricing: defaultChannelPricing(20),
+            stock: p.stock,
+            min_stock: p.min_stock,
+            avg_cost_per_unit: p.avg_cost_per_unit,
+            recipe: [],
+            batch_stock: 0,
+            imageUrl: p.imageUrl,
+            unit: p.unit,
+            updatedAt: nowIso,
           };
-        }
-        const created: MenuItem = {
-          id: docId,
-          sku: p.sku,
-          barcode: p.barcode,
-          name: p.name,
-          category: p.category,
-          stock_type: 'finished',
-          station: p.station,
-          sell_price: p.sell_price,
-          taxMode: p.taxMode,
-          channel_pricing: defaultChannelPricing(20),
-          stock: p.stock,
-          min_stock: p.min_stock,
-          avg_cost_per_unit: p.avg_cost_per_unit,
-          recipe: [],
-          batch_stock: 0,
-          imageUrl: p.imageUrl,
-          unit: p.unit,
-          updatedAt: nowIso,
-        };
-        syncPayload = created as unknown as Record<string, unknown>;
-        return {
-          ...prev,
-          items: [created, ...prev.items],
-          auditLogs: appendAudit(prev, 'create_item', 'Owner', `Tambah barang jadi "${p.name}".`),
-        };
-      });
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'items',
-        operation: isUpdate ? 'update' : 'create',
-        role: mode,
-        docId,
-        payload: syncPayload,
-      }).then(() => refreshQueueCount());
+
+      setState((prev) => ({
+        ...prev,
+        items: isUpdate
+          ? prev.items.map((it) => (it.id === p.id ? record : it))
+          : [record, ...prev.items],
+        auditLogs: appendAudit(
+          prev,
+          isUpdate ? 'update_item' : 'create_item',
+          'Owner',
+          `${isUpdate ? 'Edit' : 'Tambah'} barang jadi "${p.name}".`
+        ),
+      }));
+      syncMutation('items', isUpdate ? 'update' : 'create', docId, record, 'owner');
     },
+
     onRestockFinishedItem: (
       id: string,
       addQty: number,
@@ -1791,27 +1731,26 @@ export default function App() {
       conversionFactor?: number
     ) => {
       const nowIso = new Date().toISOString();
-      setState((prev) =>
-        applyStockPurchase(prev, {
-          source: 'restock',
-          targetType: 'finished',
-          targetId: id,
-          inputQty: addQty,
-          inputUnit,
-          conversionFactor,
-          inputUnitPrice: unitCost,
-          costMethod,
-          note,
-          actor: 'Owner',
-        })
-      );
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'stock_movements',
-        operation: 'create',
-        role: mode,
-        docId: `restock_item_${Date.now()}_${id}`,
-        payload: {
+      const nextState = applyStockPurchase(stateRef.current, {
+        source: 'restock',
+        targetType: 'finished',
+        targetId: id,
+        inputQty: addQty,
+        inputUnit,
+        conversionFactor,
+        inputUnitPrice: unitCost,
+        costMethod,
+        note,
+        actor: 'Owner',
+      });
+      setState(nextState);
+      const updatedItem = nextState.items.find((i) => i.id === id);
+      if (updatedItem) syncMutation('items', 'update', id, updatedItem, 'owner');
+      syncMutation(
+        'stock_movements',
+        'create',
+        `restock_item_${Date.now()}_${id}`,
+        {
           targetType: 'finished',
           targetId: id,
           addQty,
@@ -1822,80 +1761,61 @@ export default function App() {
           conversionFactor,
           createdAt: nowIso,
         },
-      }).then(() => refreshQueueCount());
+        'owner'
+      );
     },
+
     onUpdateItemMinStock: (id: string, minStock: number) => {
+      const nowIso = new Date().toISOString();
+      const target = stateRef.current.items.find((i) => i.id === id);
+      if (!target) return;
+      const updated = { ...target, min_stock: minStock, updatedAt: nowIso };
       setState((prev) => ({
         ...prev,
-        items: prev.items.map((i) => (i.id === id ? { ...i, min_stock: minStock } : i)),
+        items: prev.items.map((i) => (i.id === id ? updated : i)),
         auditLogs: appendAudit(prev, 'update_min_stock', 'Owner', `Ubah min_stock item (${minStock}).`),
       }));
+      syncMutation('items', 'update', id, updated, 'owner');
     },
+
     onDeleteItem: (id: string) => {
-      setState((prev) => {
-        const target = prev.items.find((i) => i.id === id);
-        return {
-          ...prev,
-          items: prev.items.filter((i) => i.id !== id),
-          auditLogs: appendAudit(
-            prev,
-            'delete_item',
-            'Owner',
-            `Hapus item "${target?.name || id}".`
-          ),
-        };
-      });
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'items',
-        operation: 'delete',
-        role: mode,
-        docId: id,
-        payload: { id, deletedAt: new Date().toISOString() },
-      }).then(() => refreshQueueCount());
+      const target = stateRef.current.items.find((i) => i.id === id);
+      setState((prev) => ({
+        ...prev,
+        items: prev.items.filter((i) => i.id !== id),
+        auditLogs: appendAudit(prev, 'delete_item', 'Owner', `Hapus item "${target?.name || id}".`),
+      }));
+      syncMutation('items', 'delete', id, { id, deletedAt: new Date().toISOString() }, 'owner');
     },
+
     onSaveCategory: (p: { id?: string; name: string; slug: string }) => {
       const id = p.id || `cat_${Date.now()}`;
       const isUpdate = Boolean(p.id);
       const doc = { id, name: p.name, slug: p.slug };
-      setState((prev) => {
-        if (p.id) {
-          return {
-            ...prev,
-            categories: prev.categories.map((c) => (c.id === p.id ? doc : c)),
-            auditLogs: appendAudit(prev, 'update_category', 'Owner', `Edit kategori "${p.name}".`),
-          };
-        }
-        return {
-          ...prev,
-          categories: [...prev.categories, doc],
-          auditLogs: appendAudit(prev, 'create_category', 'Owner', `Tambah kategori "${p.name}".`),
-        };
-      });
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'categories',
-        operation: isUpdate ? 'update' : 'create',
-        role: mode,
-        docId: id,
-        payload: doc,
-      }).then(() => refreshQueueCount());
+      setState((prev) => ({
+        ...prev,
+        categories: isUpdate
+          ? prev.categories.map((c) => (c.id === p.id ? doc : c))
+          : [...prev.categories, doc],
+        auditLogs: appendAudit(
+          prev,
+          isUpdate ? 'update_category' : 'create_category',
+          'Owner',
+          `${isUpdate ? 'Edit' : 'Tambah'} kategori "${p.name}".`
+        ),
+      }));
+      syncMutation('categories', isUpdate ? 'update' : 'create', id, doc, 'owner');
     },
+
     onDeleteCategory: (id: string) => {
       setState((prev) => ({
         ...prev,
         categories: prev.categories.filter((c) => c.id !== id),
         auditLogs: appendAudit(prev, 'delete_category', 'Owner', `Hapus kategori ${id}.`),
       }));
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'categories',
-        operation: 'delete',
-        role: mode,
-        docId: id,
-        payload: { id, deletedAt: new Date().toISOString() },
-      }).then(() => refreshQueueCount());
+      syncMutation('categories', 'delete', id, { id, deletedAt: new Date().toISOString() }, 'owner');
     },
+
     onSaveRecipeItem: (p: {
       id?: string;
       name: string;
@@ -1910,63 +1830,51 @@ export default function App() {
       const nowIso = new Date().toISOString();
       const docId = p.id || `item_${Date.now()}`;
       const isUpdate = Boolean(p.id);
-      let syncPayload: Record<string, unknown> = { ...p, updatedAt: nowIso };
-      setState((prev) => {
-        if (p.id) {
-          const existing = prev.items.find((it) => it.id === p.id);
-          const merged: MenuItem | undefined = existing
-            ? { ...existing, ...p, updatedAt: nowIso }
-            : undefined;
-          if (merged) syncPayload = merged as unknown as Record<string, unknown>;
-          return {
-            ...prev,
-            items: prev.items.map((it) =>
-              it.id === p.id ? { ...it, ...p, updatedAt: nowIso } : it
-            ),
-            auditLogs: appendAudit(prev, 'update_recipe', 'Owner', `Edit resep "${p.name}".`),
+      const existing = p.id ? stateRef.current.items.find((it) => it.id === p.id) : undefined;
+      const record: MenuItem = existing
+        ? { ...existing, ...p, updatedAt: nowIso }
+        : {
+            id: docId,
+            sku: `RCP-${String(stateRef.current.items.length + 1).padStart(2, '0')}`,
+            barcode: '',
+            name: p.name,
+            category: p.category,
+            stock_type: 'recipe',
+            station: p.station,
+            sell_price: p.sell_price,
+            channel_pricing: defaultChannelPricing(20),
+            stock: 0,
+            min_stock: 0,
+            avg_cost_per_unit: 0,
+            recipe: p.recipe,
+            batch_stock: 0,
+            has_drink_modifiers: p.has_drink_modifiers,
+            imageUrl: p.imageUrl,
+            unit: p.unit,
+            updatedAt: nowIso,
           };
-        }
-        const created: MenuItem = {
-          id: docId,
-          sku: `RCP-${String(prev.items.length + 1).padStart(2, '0')}`,
-          barcode: '',
-          name: p.name,
-          category: p.category,
-          stock_type: 'recipe',
-          station: p.station,
-          sell_price: p.sell_price,
-          channel_pricing: defaultChannelPricing(20),
-          stock: 0,
-          min_stock: 0,
-          avg_cost_per_unit: 0,
-          recipe: p.recipe,
-          batch_stock: 0,
-          has_drink_modifiers: p.has_drink_modifiers,
-          imageUrl: p.imageUrl,
-          unit: p.unit,
-          updatedAt: nowIso,
-        };
-        syncPayload = created as unknown as Record<string, unknown>;
-        return {
-          ...prev,
-          items: [created, ...prev.items],
-          auditLogs: appendAudit(prev, 'create_recipe', 'Owner', `Buat menu racikan "${p.name}".`),
-        };
-      });
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'items',
-        operation: isUpdate ? 'update' : 'create',
-        role: mode,
-        docId,
-        payload: syncPayload,
-      }).then(() => refreshQueueCount());
+
+      setState((prev) => ({
+        ...prev,
+        items: isUpdate
+          ? prev.items.map((it) => (it.id === p.id ? record : it))
+          : [record, ...prev.items],
+        auditLogs: appendAudit(
+          prev,
+          isUpdate ? 'update_recipe' : 'create_recipe',
+          'Owner',
+          `${isUpdate ? 'Edit' : 'Buat'} menu racikan "${p.name}".`
+        ),
+      }));
+      syncMutation('items', isUpdate ? 'update' : 'create', docId, record, 'owner');
     },
+
     onProduceBatch: (itemId: string, qty: number, note?: string): { ok: boolean; error?: string } => {
-      const item = state.items.find((i) => i.id === itemId && i.stock_type === 'recipe');
+      const current = stateRef.current;
+      const item = current.items.find((i) => i.id === itemId && i.stock_type === 'recipe');
       if (!item) return { ok: false, error: 'Menu racikan tidak ditemukan.' };
       for (const comp of item.recipe) {
-        const ing = state.ingredients.find((ig) => ig.id === comp.ingredientId);
+        const ing = current.ingredients.find((ig) => ig.id === comp.ingredientId);
         const needed = comp.qty * qty;
         if (!ing || ing.stock < needed) {
           return {
@@ -1976,63 +1884,65 @@ export default function App() {
         }
       }
       const nowIso = new Date().toISOString();
-      setState((prev) => {
-        const logs: StockLogEntry[] = [];
-        const nextIngredients = prev.ingredients.map((ig) => {
-          const comp = item.recipe.find((c) => c.ingredientId === ig.id);
-          if (!comp) return ig;
-          const used = comp.qty * qty;
-          const nextStock = Math.max(0, ig.stock - used);
-          logs.push({
-            id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            targetType: 'ingredient',
-            targetId: ig.id,
-            targetName: ig.name,
-            unit: ig.unit,
-            direction: 'out',
-            reason: 'production',
-            qtyChange: -used,
-            balanceAfter: nextStock,
-            note: `Produksi ${qty} ${item.unit} ${item.name}`,
-            actor: 'Owner',
-            createdAt: nowIso,
-          });
-          return { ...ig, stock: nextStock, updatedAt: nowIso };
+      const logs: StockLogEntry[] = [];
+      const updatedIngredients: typeof current.ingredients = [];
+      const nextIngredients = current.ingredients.map((ig) => {
+        const comp = item.recipe.find((c) => c.ingredientId === ig.id);
+        if (!comp) return ig;
+        const used = comp.qty * qty;
+        const nextStock = Math.max(0, ig.stock - used);
+        const updatedIg = { ...ig, stock: nextStock, updatedAt: nowIso };
+        updatedIngredients.push(updatedIg);
+        logs.push({
+          id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          targetType: 'ingredient',
+          targetId: ig.id,
+          targetName: ig.name,
+          unit: ig.unit,
+          direction: 'out',
+          reason: 'production',
+          qtyChange: -used,
+          balanceAfter: nextStock,
+          note: `Produksi ${qty} ${item.unit} ${item.name}`,
+          actor: 'Owner',
+          createdAt: nowIso,
         });
-        const nextItems = prev.items.map((it) => {
-          if (it.id !== itemId) return it;
-          const newBatch = (it.batch_stock || 0) + qty;
-          logs.push({
-            id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            targetType: 'recipe',
-            targetId: it.id,
-            targetName: `${it.name} (Batch)`,
-            unit: it.unit,
-            direction: 'in',
-            reason: 'production',
-            qtyChange: qty,
-            balanceAfter: newBatch,
-            note: note || 'Produksi batch',
-            actor: 'Owner',
-            createdAt: nowIso,
-          });
-          return { ...it, batch_stock: newBatch, updatedAt: nowIso };
-        });
-        return {
-          ...prev,
-          ingredients: nextIngredients,
-          items: nextItems,
-          stockLogs: [...logs, ...prev.stockLogs].slice(0, 500),
-          auditLogs: appendAudit(
-            prev,
-            'produce_batch',
-            'Owner',
-            `Produksi ${qty} ${item.unit} "${item.name}".`
-          ),
-        };
+        return updatedIg;
       });
+      const updatedItem = { ...item, batch_stock: (item.batch_stock || 0) + qty, updatedAt: nowIso };
+      logs.push({
+        id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        targetType: 'recipe',
+        targetId: updatedItem.id,
+        targetName: `${updatedItem.name} (Batch)`,
+        unit: updatedItem.unit,
+        direction: 'in',
+        reason: 'production',
+        qtyChange: qty,
+        balanceAfter: updatedItem.batch_stock,
+        note: note || 'Produksi batch',
+        actor: 'Owner',
+        createdAt: nowIso,
+      });
+
+      setState((prev) => ({
+        ...prev,
+        ingredients: nextIngredients,
+        items: prev.items.map((it) => (it.id === itemId ? updatedItem : it)),
+        stockLogs: [...logs, ...prev.stockLogs].slice(0, 500),
+        auditLogs: appendAudit(
+          prev,
+          'produce_batch',
+          'Owner',
+          `Produksi ${qty} ${item.unit} "${item.name}".`
+        ),
+      }));
+
+      syncMutation('items', 'update', updatedItem.id, updatedItem, 'owner');
+      updatedIngredients.forEach((ig) => syncMutation('ingredients', 'update', ig.id, ig, 'owner'));
       return { ok: true };
     },
+
     onSaveBundleItem: (p: {
       id?: string;
       name: string;
@@ -2047,51 +1957,32 @@ export default function App() {
       const nowIso = new Date().toISOString();
       const docId = p.id || `item_bnd_${Date.now()}`;
       const isUpdate = Boolean(p.id);
+      const current = stateRef.current;
       const normalTotal = p.bundle_items.reduce((sum, b) => {
-        const child = state.items.find((i) => i.id === b.itemId);
+        const child = current.items.find((i) => i.id === b.itemId);
         return sum + (child ? child.sell_price * b.qty : 0);
       }, 0);
       const sellPrice =
         p.pricingMode === 'fixed'
           ? Math.round(p.fixedPrice)
           : Math.round(normalTotal * (1 - Math.min(95, p.discountPct) / 100));
-      let syncPayload: Record<string, unknown> = {
-        id: docId,
-        name: p.name,
-        category: p.category,
-        station: p.station,
-        sell_price: sellPrice,
-        bundle_items: p.bundle_items,
-        bundle_pricing_mode: p.pricingMode,
-        bundle_discount_pct: p.discountPct,
-        imageUrl: p.imageUrl,
-        updatedAt: nowIso,
-      };
-      setState((prev) => {
-        let updatedItems: MenuItem[];
-        if (p.id) {
-          updatedItems = prev.items.map((it) =>
-            it.id === p.id
-              ? {
-                  ...it,
-                  name: p.name,
-                  category: p.category,
-                  station: p.station,
-                  sell_price: sellPrice,
-                  bundle_items: p.bundle_items,
-                  bundle_pricing_mode: p.pricingMode,
-                  bundle_discount_pct: p.discountPct,
-                  imageUrl: p.imageUrl,
-                  updatedAt: nowIso,
-                }
-              : it
-          );
-          const merged = updatedItems.find((it) => it.id === p.id);
-          if (merged) syncPayload = merged as unknown as Record<string, unknown>;
-        } else {
-          const created: MenuItem = {
+      const existing = p.id ? current.items.find((it) => it.id === p.id) : undefined;
+      const record: MenuItem = existing
+        ? {
+            ...existing,
+            name: p.name,
+            category: p.category,
+            station: p.station,
+            sell_price: sellPrice,
+            bundle_items: p.bundle_items,
+            bundle_pricing_mode: p.pricingMode,
+            bundle_discount_pct: p.discountPct,
+            imageUrl: p.imageUrl,
+            updatedAt: nowIso,
+          }
+        : {
             id: docId,
-            sku: `BND-${String(prev.items.length + 1).padStart(2, '0')}`,
+            sku: `BND-${String(current.items.length + 1).padStart(2, '0')}`,
             barcode: '',
             name: p.name,
             category: p.category,
@@ -2111,102 +2002,75 @@ export default function App() {
             unit: 'paket',
             updatedAt: nowIso,
           };
-          syncPayload = created as unknown as Record<string, unknown>;
-          updatedItems = [created, ...prev.items];
-        }
-        return {
-          ...prev,
-          items: updatedItems,
-          auditLogs: appendAudit(
-            prev,
-            p.id ? 'update_bundle' : 'create_bundle',
-            'Owner',
-            `${p.id ? 'Edit' : 'Buat'} bundling "${p.name}" (${formatRupiah(sellPrice)}).`
-          ),
-        };
-      });
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'items',
-        operation: isUpdate ? 'update' : 'create',
-        role: mode,
-        docId,
-        payload: syncPayload,
-      }).then(() => refreshQueueCount());
+
+      setState((prev) => ({
+        ...prev,
+        items: isUpdate
+          ? prev.items.map((it) => (it.id === p.id ? record : it))
+          : [record, ...prev.items],
+        auditLogs: appendAudit(
+          prev,
+          isUpdate ? 'update_bundle' : 'create_bundle',
+          'Owner',
+          `${isUpdate ? 'Edit' : 'Buat'} bundling "${p.name}" (${formatRupiah(sellPrice)}).`
+        ),
+      }));
+      syncMutation('items', isUpdate ? 'update' : 'create', docId, record, 'owner');
     },
+
     onSavePromo: (p: Omit<AppState['promos'][number], 'id' | 'createdAt'> & { id?: string }) => {
       const nowIso = new Date().toISOString();
       const docId = p.id || `promo_${Date.now()}`;
       const isUpdate = Boolean(p.id);
-      const doc = { ...p, id: docId, createdAt: nowIso };
-      setState((prev) => {
-        const nextPromos = p.id
-          ? prev.promos.map((pr) => (pr.id === p.id ? { ...pr, ...p } : pr))
-          : [doc, ...prev.promos];
-        setCart((curr) => recomputeCart(curr, channel, prev.items, nextPromos));
-        return {
-          ...prev,
-          promos: nextPromos,
-          auditLogs: appendAudit(
-            prev,
-            p.id ? 'update_promo' : 'create_promo',
-            'Owner',
-            `Promo ${p.code} (-${p.discountPct}%) ${p.name}.`
-          ),
-        };
-      });
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'promos',
-        operation: isUpdate ? 'update' : 'create',
-        role: mode,
-        docId,
-        payload: doc,
-      }).then(() => refreshQueueCount());
+      const current = stateRef.current;
+      const existing = p.id ? current.promos.find((pr) => pr.id === p.id) : undefined;
+      const doc = existing ? { ...existing, ...p } : { ...p, id: docId, createdAt: nowIso };
+      const nextPromos = isUpdate
+        ? current.promos.map((pr) => (pr.id === p.id ? doc : pr))
+        : [doc, ...current.promos];
+
+      setState((prev) => ({
+        ...prev,
+        promos: nextPromos,
+        auditLogs: appendAudit(
+          prev,
+          isUpdate ? 'update_promo' : 'create_promo',
+          'Owner',
+          `Promo ${p.code} (-${p.discountPct}%) ${p.name}.`
+        ),
+      }));
+      setCart((curr) => recomputeCart(curr, channel, current.items, nextPromos));
+      syncMutation('promos', isUpdate ? 'update' : 'create', docId, doc, 'owner');
     },
+
     onTogglePromo: (id: string) => {
-      const current = state.promos.find((pr) => pr.id === id);
-      setState((prev) => {
-        const nextPromos = prev.promos.map((pr) =>
-          pr.id === id ? { ...pr, active: !pr.active } : pr
-        );
-        setCart((curr) => recomputeCart(curr, channel, prev.items, nextPromos));
-        return {
-          ...prev,
-          promos: nextPromos,
-          auditLogs: appendAudit(prev, 'update_promo', 'Owner', `Toggle status promo ${id}.`),
-        };
-      });
-      if (current) {
-        void queueTenantMutation({
-          tenantId: brandSlug,
-          collection: 'promos',
-          operation: 'update',
-          role: mode,
-          docId: id,
-          payload: { ...current, active: !current.active },
-        }).then(() => refreshQueueCount());
-      }
+      const current = stateRef.current;
+      const target = current.promos.find((pr) => pr.id === id);
+      if (!target) return;
+      const updated = { ...target, active: !target.active };
+      const nextPromos = current.promos.map((pr) => (pr.id === id ? updated : pr));
+
+      setState((prev) => ({
+        ...prev,
+        promos: nextPromos,
+        auditLogs: appendAudit(prev, 'update_promo', 'Owner', `Toggle status promo ${id}.`),
+      }));
+      setCart((curr) => recomputeCart(curr, channel, current.items, nextPromos));
+      syncMutation('promos', 'update', id, updated, 'owner');
     },
+
     onDeletePromo: (id: string) => {
-      setState((prev) => {
-        const nextPromos = prev.promos.filter((pr) => pr.id !== id);
-        setCart((curr) => recomputeCart(curr, channel, prev.items, nextPromos));
-        return {
-          ...prev,
-          promos: nextPromos,
-          auditLogs: appendAudit(prev, 'delete_promo', 'Owner', `Hapus promo ${id}.`),
-        };
-      });
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'promos',
-        operation: 'delete',
-        role: mode,
-        docId: id,
-        payload: { id, deletedAt: new Date().toISOString() },
-      }).then(() => refreshQueueCount());
+      const current = stateRef.current;
+      const nextPromos = current.promos.filter((pr) => pr.id !== id);
+      setState((prev) => ({
+        ...prev,
+        promos: nextPromos,
+        auditLogs: appendAudit(prev, 'delete_promo', 'Owner', `Hapus promo ${id}.`),
+      }));
+      setCart((curr) => recomputeCart(curr, channel, current.items, nextPromos));
+      syncMutation('promos', 'delete', id, { id, deletedAt: new Date().toISOString() }, 'owner');
     },
+
     onSubmitOpname: (
       entries: {
         targetType: 'ingredient' | 'finished';
@@ -2216,74 +2080,68 @@ export default function App() {
       }[]
     ) => {
       const nowIso = new Date().toISOString();
-      setState((prev) => {
-        const nextIngredients = prev.ingredients.map((i) => ({ ...i }));
-        const nextItems = prev.items.map((i) => ({ ...i }));
-        const logs: StockLogEntry[] = [];
-        entries.forEach((e) => {
-          if (e.targetType === 'ingredient') {
-            const ig = nextIngredients.find((x) => x.id === e.targetId);
-            if (!ig) return;
-            const diff = e.physicalStock - ig.stock;
-            ig.stock = e.physicalStock;
-            ig.updatedAt = nowIso;
-            logs.push({
-              id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              targetType: 'ingredient',
-              targetId: ig.id,
-              targetName: ig.name,
-              unit: ig.unit,
-              direction: 'opname',
-              reason: 'opname',
-              qtyChange: diff,
-              balanceAfter: e.physicalStock,
-              note: e.note,
-              actor: 'Owner',
-              createdAt: nowIso,
-            });
-          } else {
-            const it = nextItems.find((x) => x.id === e.targetId);
-            if (!it) return;
-            const diff = e.physicalStock - it.stock;
-            it.stock = e.physicalStock;
-            it.updatedAt = nowIso;
-            logs.push({
-              id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              targetType: 'finished',
-              targetId: it.id,
-              targetName: it.name,
-              unit: it.unit,
-              direction: 'opname',
-              reason: 'opname',
-              qtyChange: diff,
-              balanceAfter: e.physicalStock,
-              note: e.note,
-              actor: 'Owner',
-              createdAt: nowIso,
-            });
-          }
-        });
-        return {
-          ...prev,
-          ingredients: nextIngredients,
-          items: nextItems,
-          stockLogs: [...logs, ...prev.stockLogs].slice(0, 500),
-          auditLogs: appendAudit(
-            prev,
-            'stock_opname',
-            'Owner',
-            `Stok opname pada ${entries.length} item.`
-          ),
-        };
+      const current = stateRef.current;
+      const nextIngredients = current.ingredients.map((i) => ({ ...i }));
+      const nextItems = current.items.map((i) => ({ ...i }));
+      const logs: StockLogEntry[] = [];
+
+      entries.forEach((e) => {
+        if (e.targetType === 'ingredient') {
+          const ig = nextIngredients.find((x) => x.id === e.targetId);
+          if (!ig) return;
+          const diff = e.physicalStock - ig.stock;
+          ig.stock = e.physicalStock;
+          ig.updatedAt = nowIso;
+          logs.push({
+            id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            targetType: 'ingredient',
+            targetId: ig.id,
+            targetName: ig.name,
+            unit: ig.unit,
+            direction: 'opname',
+            reason: 'opname',
+            qtyChange: diff,
+            balanceAfter: e.physicalStock,
+            note: e.note,
+            actor: 'Owner',
+            createdAt: nowIso,
+          });
+        } else {
+          const it = nextItems.find((x) => x.id === e.targetId);
+          if (!it) return;
+          const diff = e.physicalStock - it.stock;
+          it.stock = e.physicalStock;
+          it.updatedAt = nowIso;
+          logs.push({
+            id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            targetType: 'finished',
+            targetId: it.id,
+            targetName: it.name,
+            unit: it.unit,
+            direction: 'opname',
+            reason: 'opname',
+            qtyChange: diff,
+            balanceAfter: e.physicalStock,
+            note: e.note,
+            actor: 'Owner',
+            createdAt: nowIso,
+          });
+        }
       });
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'stock_opnames',
-        operation: 'create',
-        role: mode,
-        docId: `opn_${Date.now()}`,
-        payload: { entries, createdAt: nowIso },
-      }).then(() => refreshQueueCount());
+
+      setState((prev) => ({
+        ...prev,
+        ingredients: nextIngredients,
+        items: nextItems,
+        stockLogs: [...logs, ...prev.stockLogs].slice(0, 500),
+        auditLogs: appendAudit(
+          prev,
+          'stock_opname',
+          'Owner',
+          `Stok opname pada ${entries.length} item.`
+        ),
+      }));
+      syncMutation('stock_opnames', 'create', `opn_${Date.now()}`, { entries, createdAt: nowIso }, 'owner');
     },
   };
 
@@ -2300,14 +2158,7 @@ export default function App() {
       ),
     }));
     if (mode === 'owner') {
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'settings',
-        operation: 'update',
-        role: 'owner',
-        docId: 'outlet',
-        payload: nextSettings,
-      }).then(() => refreshQueueCount());
+      syncMutation('settings', 'update', 'outlet', nextSettings, 'owner');
     }
   };
 
@@ -2367,16 +2218,7 @@ export default function App() {
         `${isUpdate ? 'Edit' : 'Tambah'} staf "${record.name}" (${record.role}, komisi ${record.commissionPct}%).`
       ),
     }));
-    void queueTenantMutation({
-      tenantId: brandSlug,
-      collection: 'staff',
-      operation: isUpdate ? 'update' : 'create',
-      role: 'owner',
-      docId,
-      payload: record,
-    })
-      .then(() => flushOfflineQueue())
-      .then(() => refreshQueueCount());
+    syncMutation('staff', isUpdate ? 'update' : 'create', docId, record, 'owner');
   };
 
   const handleDeleteStaff = (id: string) => {
@@ -2386,16 +2228,7 @@ export default function App() {
       staff: prev.staff.filter((s) => s.id !== id),
       auditLogs: appendAudit(prev, 'delete_staff', 'Owner', `Hapus staf "${target?.name || id}".`),
     }));
-    void queueTenantMutation({
-      tenantId: brandSlug,
-      collection: 'staff',
-      operation: 'delete',
-      role: 'owner',
-      docId: id,
-      payload: { id, deletedAt: new Date().toISOString() },
-    })
-      .then(() => flushOfflineQueue())
-      .then(() => refreshQueueCount());
+    syncMutation('staff', 'delete', id, { id, deletedAt: new Date().toISOString() }, 'owner');
   };
 
   const handleSaveConsignment = (payload: {
@@ -2440,14 +2273,7 @@ export default function App() {
         `Titip barang "${payload.itemName}" (${payload.qtyInitial} pcs) dari ${payload.consignorName}.`
       ),
     }));
-    void queueTenantMutation({
-      tenantId: brandSlug,
-      collection: 'consignments',
-      operation: 'create',
-      role: mode,
-      docId: created.id,
-      payload: created,
-    }).then(() => refreshQueueCount());
+    syncMutation('consignments', 'create', created.id, created);
   };
 
   const handleSettleConsignment = (payload: {
@@ -2538,23 +2364,9 @@ export default function App() {
         `Settle konsinyasi "${target.itemName}" (+${payload.qtySoldAdd} laku, +${payload.qtyReturnedAdd} retur, bayar ${formatRupiah(payload.payAmount)}).`
       ),
     }));
-    void queueTenantMutation({
-      tenantId: brandSlug,
-      collection: 'consignments',
-      operation: 'update',
-      role: mode,
-      docId: updatedConsignment.id,
-      payload: updatedConsignment,
-    }).then(() => refreshQueueCount());
+    syncMutation('consignments', 'update', updatedConsignment.id, updatedConsignment);
     if (newFinanceEntry) {
-      void queueTenantMutation({
-        tenantId: brandSlug,
-        collection: 'financeEntries',
-        operation: 'create',
-        role: mode,
-        docId: newFinanceEntry.id,
-        payload: newFinanceEntry,
-      }).then(() => refreshQueueCount());
+      syncMutation('financeEntries', 'create', newFinanceEntry.id, newFinanceEntry);
     }
   };
 
@@ -2563,14 +2375,7 @@ export default function App() {
       ...prev,
       consignments: prev.consignments.filter((c) => c.id !== id),
     }));
-    void queueTenantMutation({
-      tenantId: brandSlug,
-      collection: 'consignments',
-      operation: 'delete',
-      role: mode,
-      docId: id,
-      payload: { id, deletedAt: new Date().toISOString() },
-    }).then(() => refreshQueueCount());
+    syncMutation('consignments', 'delete', id, { id, deletedAt: new Date().toISOString() });
   };
 
   const handleSyncOfflineQueue = async () => {
@@ -2765,6 +2570,11 @@ export default function App() {
           };
           await clearOfflineQueue();
           await saveAppState(nextState);
+          if (options.resetIngredientStock) {
+            nextIngredients.forEach((ing) => {
+              syncMutation('ingredients', 'update', ing.id, ing, 'owner');
+            });
+          }
           setState(nextState);
           setPendingSyncCount(0);
           setCart([]);
@@ -3186,3 +2996,4 @@ export default function App() {
     </div>
   );
 }
+
