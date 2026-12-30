@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowDownCircle,
-  ArrowUpCircle,
   Camera,
   CheckCircle2,
   Database,
@@ -44,6 +42,7 @@ import {
 import { compressImageFile, daysAgoIsoDate, isDateInRange } from '../lib/image';
 import { buildTestTicket } from '../lib/printer';
 import { PWAInstallButton } from './PWAInstallButton';
+import { FinanceReportsViews } from './FinanceReportsViews';
 
 interface OperationsViewsProps {
   route: Extract<SidebarRoute, 'purchases' | 'finance' | 'shift' | 'settings'>;
@@ -65,7 +64,7 @@ interface OperationsViewsProps {
     recordFinance: boolean;
     includeInCashDrawer: boolean;
   }) => void;
-  onAddFinanceEntry: (payload: {
+  onAddFinanceEntry?: (payload: {
     type: 'income' | 'expense';
     amount: number;
     category: string;
@@ -152,7 +151,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
   mode,
   pendingSyncCount,
   onAddPurchase,
-  onAddFinanceEntry,
   onOpenShift,
   onRequestCloseShift,
   onMarkShiftReviewed,
@@ -172,13 +170,9 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
     window.setTimeout(() => setToast(''), 2600);
   };
 
-  // Date range filters for histories
   const [purFrom, setPurFrom] = useState(daysAgoIsoDate(30));
   const [purTo, setPurTo] = useState(todayIsoDate());
-  const [finFrom, setFinFrom] = useState(daysAgoIsoDate(30));
-  const [finTo, setFinTo] = useState(todayIsoDate());
 
-  // Purchases state
   const [supplierName, setSupplierName] = useState('');
   const [purType, setPurType] = useState<'ingredient' | 'finished'>('ingredient');
   const [purTargetId, setPurTargetId] = useState(state.ingredients[0]?.id || '');
@@ -193,23 +187,12 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
   const [purRecordFinance, setPurRecordFinance] = useState(true);
   const [purCashDrawer, setPurCashDrawer] = useState(false);
 
-  // Finance state
-  const [finType, setFinType] = useState<'income' | 'expense'>('expense');
-  const [finAmount, setFinAmount] = useState('');
-  const [finCategory, setFinCategory] = useState('Operasional');
-  const [finStaff, setFinStaff] = useState(state.settings.cashierName || '');
-  const [finReceipt, setFinReceipt] = useState<string | undefined>(undefined);
-  const [finNote, setFinNote] = useState('');
-  const [finCashDrawer, setFinCashDrawer] = useState(true);
-
-  // Shift state
   const [openCashier, setOpenCashier] = useState(state.settings.cashierName || 'Kasir');
   const [openCashInput, setOpenCashInput] = useState('');
   const [closeCashInput, setCloseCashInput] = useState('');
   const [closeDiffReason, setCloseDiffReason] = useState('');
   const [closeNote, setCloseNote] = useState('');
 
-  // Settings state
   const [outletName, setOutletName] = useState(state.settings.outletName);
   const [outletAddress, setOutletAddress] = useState(state.settings.outletAddress);
   const [outletPhone, setOutletPhone] = useState(state.settings.outletPhone);
@@ -239,7 +222,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
   const [pinMsg, setPinMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [syncing, setSyncing] = useState(false);
 
-  // Theme draft state for live preview before saving
   const savedAccent = (state.settings.themeAccent || '#1B4332').toUpperCase();
   const savedBg = (state.settings.themeBg || '#F6F7F5').toUpperCase();
   const [draftAccent, setDraftAccent] = useState(savedAccent);
@@ -264,13 +246,11 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
   const hasThemeChanges =
     draftAccent.toUpperCase() !== savedAccent || draftBg.toUpperCase() !== savedBg;
 
-  // Operational reset double-confirmation modal state
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState('');
   const [resetIngredientStock, setResetIngredientStock] = useState(false);
   const [stockResetTarget, setStockResetTarget] = useState<'zero' | 'initial'>('zero');
 
-  // Shift cashier reimbursement modal state (Owner only)
   const [reimbShiftId, setReimbShiftId] = useState<string | null>(null);
   const [reimbAmountInput, setReimbAmountInput] = useState('');
   const [reimbMethod, setReimbMethod] = useState<ReimbursementMethod>('tunai');
@@ -328,17 +308,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
     () => state.supplierPurchases.filter((p) => isDateInRange(p.createdAt, purFrom, purTo)),
     [state.supplierPurchases, purFrom, purTo]
   );
-  const filteredFinance = useMemo(
-    () => state.financeEntries.filter((f) => isDateInRange(f.createdAt, finFrom, finTo)),
-    [state.financeEntries, finFrom, finTo]
-  );
-
-  const totalIncome = filteredFinance
-    .filter((e) => e.type === 'income')
-    .reduce((s, e) => s + e.amount, 0);
-  const totalExpense = filteredFinance
-    .filter((e) => e.type === 'expense')
-    .reduce((s, e) => s + e.amount, 0);
 
   const handleFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -741,7 +710,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
             </button>
           </form>
 
-          {/* Riwayat Pembelian + Filter Tanggal */}
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E4E6E2] flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-[14px]">
@@ -834,244 +802,9 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
         </>
       )}
 
-      {/* ================ KEUANGAN ================ */}
+      {/* ================ KEUANGAN (LEDGER GLOBAL) ================ */}
       {route === 'finance' && (
-        <>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h1 className="text-[20px] font-bold text-[#141715]">Keuangan & Cash Drawer</h1>
-              <p className="text-[13px] text-[#565E59]">
-                Upload bukti nota untuk setiap pengeluaran atau pemasukan.
-              </p>
-            </div>
-            <div className="flex items-center gap-2 text-[12px] bg-white p-2 rounded-xl border border-[#E4E6E2]">
-              <input
-                type="date"
-                value={finFrom}
-                onChange={(e) => setFinFrom(e.target.value)}
-                className="h-8 px-2 rounded-lg border border-[#D4D8D1]"
-              />
-              <span>s/d</span>
-              <input
-                type="date"
-                value={finTo}
-                onChange={(e) => setFinTo(e.target.value)}
-                className="h-8 px-2 rounded-lg border border-[#D4D8D1]"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
-              <div className="text-[12px] text-[#565E59]">Total Pemasukan</div>
-              <div className="text-[18px] font-bold text-[#166534] tabular-nums mt-1">
-                {formatRupiah(totalIncome)}
-              </div>
-            </div>
-            <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
-              <div className="text-[12px] text-[#565E59]">Total Pengeluaran</div>
-              <div className="text-[18px] font-bold text-[#991B1B] tabular-nums mt-1">
-                {formatRupiah(totalExpense)}
-              </div>
-            </div>
-            <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4 col-span-2 sm:col-span-1">
-              <div className="text-[12px] text-[#565E59]">Selisih Kas Operasional</div>
-              <div className="text-[18px] font-bold text-[#141715] tabular-nums mt-1">
-                {formatRupiah(totalIncome - totalExpense)}
-              </div>
-            </div>
-          </div>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const amount = parseCurrencyInput(finAmount);
-              if (amount <= 0) return;
-              onAddFinanceEntry({
-                type: finType,
-                amount,
-                category: finCategory.trim() || 'Operasional',
-                note: finNote.trim(),
-                receiptImage: finReceipt,
-                staffName: finStaff.trim() || state.settings.cashierName,
-                includeInCashDrawer: Boolean(activeShift && finCashDrawer),
-              });
-              setFinAmount('');
-              setFinNote('');
-              setFinReceipt(undefined);
-              flash('Transaksi keuangan & nota tersimpan.');
-            }}
-            className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-3 text-[13px]"
-          >
-            <div className="flex rounded-xl border border-[#E4E6E2] p-0.5 bg-[#F6F7F5] max-w-xs">
-              <button
-                type="button"
-                onClick={() => setFinType('income')}
-                className={`flex-1 py-2 text-[12px] font-semibold rounded-lg flex items-center justify-center gap-1.5 ${
-                  finType === 'income' ? 'bg-white text-[#166534] shadow-xs' : 'text-[#565E59]'
-                }`}
-              >
-                <ArrowDownCircle className="w-3.5 h-3.5" />
-                <span>Pemasukan</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setFinType('expense')}
-                className={`flex-1 py-2 text-[12px] font-semibold rounded-lg flex items-center justify-center gap-1.5 ${
-                  finType === 'expense' ? 'bg-white text-[#991B1B] shadow-xs' : 'text-[#565E59]'
-                }`}
-              >
-                <ArrowUpCircle className="w-3.5 h-3.5" />
-                <span>Pengeluaran</span>
-              </button>
-            </div>
-            <div className="grid sm:grid-cols-4 gap-3">
-              <div>
-                <label className="block font-semibold mb-1">Nominal (Rp)</label>
-                <input
-                  required
-                  type="text"
-                  inputMode="numeric"
-                  value={finAmount}
-                  onChange={(e) => setFinAmount(formatThousandsInput(e.target.value))}
-                  placeholder="0"
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Kategori</label>
-                <input
-                  value={finCategory}
-                  onChange={(e) => setFinCategory(e.target.value)}
-                  placeholder="Listrik / Es Batu"
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Petugas</label>
-                <input
-                  list="staff-list-fin"
-                  value={finStaff}
-                  onChange={(e) => setFinStaff(e.target.value)}
-                  placeholder="Nama petugas"
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                />
-                <datalist id="staff-list-fin">
-                  {activeStaffNames.map((n) => (
-                    <option key={n} value={n} />
-                  ))}
-                </datalist>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Keterangan</label>
-                <input
-                  value={finNote}
-                  onChange={(e) => setFinNote(e.target.value)}
-                  placeholder="Detail singkat"
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                />
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="flex items-center gap-2 cursor-pointer text-[13px] font-medium">
-                  <input
-                    type="checkbox"
-                    checked={finCashDrawer}
-                    disabled={!activeShift}
-                    onChange={(e) => setFinCashDrawer(e.target.checked)}
-                    className="w-4 h-4 accent-[#1B4332]"
-                  />
-                  <span>
-                    Masukkan ke Cash Drawer{' '}
-                    {!activeShift && <span className="text-[#991B1B]">(Shift tutup)</span>}
-                  </span>
-                </label>
-                <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-dashed border-[#CBD0C8] bg-[#F6F7F5] cursor-pointer text-[12px] font-semibold">
-                  <Camera className="w-4 h-4 text-accent" />
-                  <span>{finReceipt ? 'Struk Terlampir' : 'Upload Nota'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => handleFileUpload(e, setFinReceipt)}
-                  />
-                </label>
-              </div>
-              <button
-                type="submit"
-                className="min-h-[40px] px-5 rounded-xl bg-accent text-white font-bold"
-              >
-                Simpan Mutasi
-              </button>
-            </div>
-            {finReceipt && (
-              <div className="flex items-center gap-2">
-                <img
-                  src={finReceipt}
-                  alt="Nota"
-                  onClick={() => setPreviewImage(finReceipt)}
-                  className="h-14 w-14 rounded-lg object-cover border cursor-pointer"
-                />
-                <button
-                  type="button"
-                  onClick={() => setFinReceipt(undefined)}
-                  className="text-[11px] text-[#991B1B] font-semibold"
-                >
-                  Hapus foto
-                </button>
-              </div>
-            )}
-          </form>
-          <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
-            <div className="px-4 py-3 border-b border-[#E4E6E2] font-bold text-[14px]">
-              Mutasi Keuangan ({filteredFinance.length})
-            </div>
-            <div className="divide-y divide-[#E4E6E2]">
-              {filteredFinance.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="px-4 py-3 flex items-center justify-between gap-3 text-[13px]"
-                >
-                  <div className="min-w-0">
-                    <div className="font-semibold text-[#141715]">
-                      {entry.category}{' '}
-                      {entry.includeInCashDrawer && (
-                        <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-[#EEF0EC] text-accent ml-1">
-                          Cash Drawer
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[12px] text-[#565E59] truncate">
-                      {entry.note || '-'} · {entry.staffName || entry.actor} ·{' '}
-                      {formatDateTime(entry.createdAt)}
-                    </div>
-                    {entry.receiptImage && (
-                      <button
-                        type="button"
-                        onClick={() => setPreviewImage(entry.receiptImage || null)}
-                        className="text-[11px] font-semibold text-accent underline mt-0.5"
-                      >
-                        Lihat Foto Nota
-                      </button>
-                    )}
-                  </div>
-                  <div
-                    className={`font-bold tabular-nums shrink-0 ${
-                      entry.type === 'income' ? 'text-[#166534]' : 'text-[#991B1B]'
-                    }`}
-                  >
-                    {entry.type === 'income' ? '+' : '-'}
-                    {formatRupiah(entry.amount)}
-                  </div>
-                </div>
-              ))}
-              {filteredFinance.length === 0 && (
-                <div className="py-8 text-center text-[#565E59] text-[13px]">
-                  Belum ada catatan pada rentang tanggal ini.
-                </div>
-              )}
-            </div>
-          </div>
-        </>
+        <FinanceReportsViews mode="finance" state={state} />
       )}
 
       {/* ================ SHIFT ================ */}
@@ -1436,7 +1169,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
               Logo & tema warna, pajak, metode HPP harga baru, koneksi 3 printer thermal, PIN Owner & audit log.
             </p>
           </div>
-          {/* 3 Thermal Printers */}
           <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-bold text-[15px]">
@@ -1528,7 +1260,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
             </div>
           </div>
 
-          {/* Logo, Theme Color & Background (with Live Preview + Save/Cancel) */}
           <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-4 text-[13px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-bold text-[15px]">
@@ -1542,7 +1273,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
               )}
             </div>
             <div className="grid md:grid-cols-3 gap-4 items-start">
-              {/* Logo */}
               <div className="space-y-2">
                 <div className="font-semibold">Logo Toko</div>
                 <div className="flex items-center gap-3">
@@ -1589,7 +1319,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   </div>
                 </div>
               </div>
-              {/* Accent color */}
               <div className="space-y-2">
                 <div className="font-semibold">Warna Aksen Utama</div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1620,7 +1349,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   />
                 </div>
               </div>
-              {/* Background */}
               <div className="space-y-2">
                 <div className="font-semibold">Warna Background</div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1688,7 +1416,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
             </div>
           </div>
 
-          {/* Outlet, HPP Method & Tax Rules */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1783,7 +1510,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </select>
               </div>
             </div>
-            {/* Pajak */}
             <div className="p-3.5 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] space-y-3">
               <div className="flex items-center justify-between">
                 <span className="font-bold">Pajak Penjualan (PB1 / PPN)</span>
@@ -1874,7 +1600,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
             </button>
           </form>
 
-          {/* PIN Security & Offline Sync */}
           <div className="grid md:grid-cols-2 gap-4">
             <form
               onSubmit={async (e) => {
@@ -1983,7 +1708,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
             </div>
           </div>
 
-          {/* Mode Demo & Kode Staf Awal */}
           <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5 flex flex-wrap items-center justify-between gap-4 text-[13px]">
             <div className="space-y-1 max-w-xl">
               <div className="flex items-center gap-2 font-bold text-[15px]">
@@ -2030,7 +1754,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
             </div>
           </div>
 
-          {/* Data & Backup — Bersihkan Data Transaksi Dummy / Reset Operasional (Owner Only) */}
           <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-4 text-[13px]">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1">
@@ -2142,7 +1865,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
         </>
       )}
 
-      {/* Double Confirmation Modal: Reset Operational Data */}
       {resetModalOpen && (
         <div
           className="fixed inset-0 z-[85] bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4"
@@ -2189,7 +1911,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </ul>
               </div>
             </div>
-            {/* Optional ingredient stock reset */}
             <div className="rounded-xl border border-[#E4E6E2] bg-[#FAFBFA] p-3 space-y-2.5">
               <label className="flex items-start gap-2.5 cursor-pointer">
                 <input
@@ -2270,7 +1991,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
         </div>
       )}
 
-      {/* Cashier Reimbursement Modal (Owner Only) */}
       {activeReimbShift && mode === 'owner' && (() => {
         const absDiff = Math.abs(activeReimbShift.cashDiff || 0);
         const existingList = activeReimbShift.reimbursements || [];
@@ -2431,7 +2151,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
         );
       })()}
 
-      {/* Lightbox Image */}
       {previewImage && (
         <div
           className="fixed inset-0 z-[90] bg-black/75 flex items-center justify-center p-4"
@@ -2447,4 +2166,3 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
     </div>
   );
 };
-
