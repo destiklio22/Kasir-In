@@ -9,6 +9,9 @@
 :root {
   --app-accent: #1b4332;
   --app-bg: #f6f7f5;
+  --app-panel: #ffffff;
+  --app-panel-subtle: #f6f7f5;
+  --app-border: #e4e6e2;
 }
 
 @layer base {
@@ -28,7 +31,7 @@
   }
 }
 
-/* Helpers bound to owner-selected theme accent */
+/* Helpers bound to owner-selected theme accent & surface */
 .bg-accent {
   background-color: var(--app-accent);
 }
@@ -40,6 +43,15 @@
 }
 .bg-app {
   background-color: var(--app-bg);
+}
+.bg-panel {
+  background-color: color-mix(in srgb, var(--app-bg) 28%, #ffffff);
+}
+.bg-panel-subtle {
+  background-color: color-mix(in srgb, var(--app-bg) 65%, #ffffff);
+}
+.border-panel {
+  border-color: var(--app-border);
 }
 
 .tabular-nums {
