@@ -10,24 +10,20 @@ import type {
   StockLevel,
   TaxMode,
 } from './types';
-
 export const SALES_CHANNELS: { id: SalesChannel; label: string; short: string }[] = [
   { id: 'offline', label: 'Offline', short: 'Offline' },
   { id: 'grabfood', label: 'GrabFood', short: 'Grab' },
   { id: 'gofood', label: 'GoFood', short: 'GoFood' },
   { id: 'shopeefood', label: 'ShopeeFood', short: 'Shopee' },
 ];
-
 export const ONLINE_CHANNELS: { id: OnlineChannel; label: string; short: string }[] = [
   { id: 'grabfood', label: 'GrabFood', short: 'Grab' },
   { id: 'gofood', label: 'GoFood', short: 'GoFood' },
   { id: 'shopeefood', label: 'ShopeeFood', short: 'Shopee' },
 ];
-
 export function channelLabel(channel: SalesChannel): string {
   return SALES_CHANNELS.find((c) => c.id === channel)?.label || 'Offline';
 }
-
 export function defaultChannelPricing(markupPct = 20): ChannelPricingMap {
   return {
     grabfood: { mode: 'markup_pct', markupPct, manualPrice: 0 },
@@ -35,7 +31,6 @@ export function defaultChannelPricing(markupPct = 20): ChannelPricingMap {
     shopeefood: { mode: 'markup_pct', markupPct, manualPrice: 0 },
   };
 }
-
 export function todayIsoDate(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -43,7 +38,6 @@ export function todayIsoDate(): string {
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
-
 export function getChannelPrice(item: MenuItem, channel: SalesChannel): number {
   const base = Number(item.sell_price) || 0;
   if (channel === 'offline') return Math.round(base);
@@ -54,7 +48,6 @@ export function getChannelPrice(item: MenuItem, channel: SalesChannel): number {
   }
   return Math.round(base * (1 + (rule.markupPct || 0) / 100));
 }
-
 export function getActivePromoForItem(
   item: MenuItem,
   channel: SalesChannel,
@@ -67,13 +60,16 @@ export function getActivePromoForItem(
     if (!p.channels.includes(channel)) return false;
     if (p.startDate && today < p.startDate) return false;
     if (p.endDate && today > p.endDate) return false;
-    return p.targetItemId === 'all' || p.targetItemId === item.id;
+    if (p.targetItemId === 'all') return true;
+    if (Array.isArray(p.targetItemIds) && p.targetItemIds.length > 0) {
+      return p.targetItemIds.includes(item.id);
+    }
+    return p.targetItemId === item.id;
   });
   if (matching.length === 0) return null;
   matching.sort((a, b) => b.discountPct - a.discountPct);
   return matching[0];
 }
-
 export function resolveEffectivePrice(
   item: MenuItem,
   channel: SalesChannel,
@@ -100,47 +96,39 @@ export function resolveEffectivePrice(
     discountPct: promo.discountPct,
   };
 }
-
 export function calculateRecommendedPrice(hpp: number, targetMarginPct: number): number {
   if (hpp <= 0) return 0;
   const clamped = Math.min(95, Math.max(5, targetMarginPct));
   const raw = hpp / (1 - clamped / 100);
   return Math.ceil(raw / 500) * 500;
 }
-
 export function calculateMarginPct(sellPrice: number, hpp: number): number {
   if (sellPrice <= 0) return 0;
   return ((sellPrice - hpp) / sellPrice) * 100;
 }
-
 export function calculateMarkupPct(sellPrice: number, hpp: number): number {
   if (hpp <= 0) return 0;
   return ((sellPrice - hpp) / hpp) * 100;
 }
-
 export function calculateOnlineDiffPct(onlinePrice: number, offlinePrice: number): number {
   if (offlinePrice <= 0) return 0;
   return ((onlinePrice - offlinePrice) / offlinePrice) * 100;
 }
-
 export function formatRupiah(value: number): string {
   const safe = Number.isFinite(value) ? Math.round(value) : 0;
   const prefix = safe < 0 ? '-Rp ' : 'Rp ';
   return prefix + Math.abs(safe).toLocaleString('id-ID');
 }
-
 export function formatRupiahPlain(value: number): string {
   const safe = Number.isFinite(value) ? Math.round(value) : 0;
   return safe.toLocaleString('id-ID');
 }
-
 export function formatThousandsInput(raw: string): string {
   const digits = raw.replace(/\D/g, '');
   if (!digits) return '';
   const normalized = digits.replace(/^0+(?=\d)/, '');
   return normalized.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
-
 export function parseCurrencyInput(raw: string): number {
   if (!raw || !raw.trim()) return 0;
   const digits = raw.replace(/\D/g, '');
@@ -148,19 +136,16 @@ export function parseCurrencyInput(raw: string): number {
   const n = Number(digits);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
-
 export function parseNumericInput(raw: string): number {
   if (!raw || !raw.trim()) return 0;
   const n = Number(raw);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
-
 export function parseSignedNumber(raw: string): number {
   if (!raw || !raw.trim()) return 0;
   const n = Number(raw);
   return Number.isFinite(n) ? n : 0;
 }
-
 export function formatDateTime(iso: string): string {
   try {
     const d = new Date(iso);
@@ -173,7 +158,6 @@ export function formatDateTime(iso: string): string {
     return iso;
   }
 }
-
 export function formatTimeOnly(iso: string): string {
   try {
     const d = new Date(iso);
@@ -182,13 +166,11 @@ export function formatTimeOnly(iso: string): string {
     return '';
   }
 }
-
 export function classifyStock(stock: number, minStock: number): StockLevel {
   if (stock <= 0 || stock <= minStock) return 'critical';
   if (stock <= minStock * 1.5) return 'warning';
   return 'safe';
 }
-
 export function getStockRowStyle(level: StockLevel, isEmpty = false): {
   level: StockLevel;
   label: string;
@@ -218,12 +200,10 @@ export function getStockRowStyle(level: StockLevel, isEmpty = false): {
     rowClass: 'bg-[#F0FDF4]/85 hover:bg-[#DCFCE7]/60 border-l-4 border-l-[#16A34A]',
   };
 }
-
 export function stockLevelMeta(stock: number, minStock: number) {
   const level = classifyStock(stock, minStock);
   return getStockRowStyle(level, stock <= 0);
 }
-
 export function calculateMovingAverageCost(
   oldQty: number,
   oldAvgCost: number,
@@ -236,7 +216,6 @@ export function calculateMovingAverageCost(
   if (totalQty <= 0) return buyUnitCost;
   return (safeOldQty * oldAvgCost + safeAddQty * buyUnitCost) / totalQty;
 }
-
 export function calculateRecipeHpp(
   item: MenuItem,
   ingredients: Ingredient[]
@@ -251,7 +230,6 @@ export function calculateRecipeHpp(
     return sum + ing.avg_cost_per_unit * comp.qty;
   }, 0);
 }
-
 export function calculateItemHpp(
   item: MenuItem,
   allItems: MenuItem[],
@@ -259,7 +237,6 @@ export function calculateItemHpp(
 ): number {
   if (item.stock_type === 'finished') return item.avg_cost_per_unit;
   if (item.stock_type === 'recipe') return calculateRecipeHpp(item, ingredients);
-  // Bundling: sum of constituent items' HPP (does NOT modify master items' HPP)
   const itemMap = new Map(allItems.map((i) => [i.id, i]));
   return (item.bundle_items || []).reduce((sum, comp) => {
     const child = itemMap.get(comp.itemId);
@@ -267,7 +244,6 @@ export function calculateItemHpp(
     return sum + calculateRecipeHpp(child, ingredients) * comp.qty;
   }, 0);
 }
-
 export function calculateBundleNormalPrice(
   item: MenuItem,
   allItems: MenuItem[],
@@ -280,7 +256,6 @@ export function calculateBundleNormalPrice(
     return sum + getChannelPrice(child, channel) * comp.qty;
   }, 0);
 }
-
 export function calculateRawPortions(
   item: MenuItem,
   ingredients: Ingredient[]
@@ -297,7 +272,6 @@ export function calculateRawPortions(
   }
   return minPortions === Infinity ? 0 : Math.max(0, minPortions);
 }
-
 export function calculateAvailablePortions(
   item: MenuItem,
   ingredients: Ingredient[],
@@ -310,7 +284,6 @@ export function calculateAvailablePortions(
     const batch = Math.max(0, Math.floor(item.batch_stock || 0));
     return batch + calculateRawPortions(item, ingredients);
   }
-  // Bundling: limited by weakest constituent item
   const comps = item.bundle_items || [];
   if (comps.length === 0 || !allItems) return 0;
   const itemMap = new Map(allItems.map((i) => [i.id, i]));
@@ -328,7 +301,6 @@ export function calculateAvailablePortions(
   }
   return minBundles === Infinity ? 0 : Math.max(0, minBundles);
 }
-
 export function classifyRecipeItem(
   item: MenuItem,
   ingredients: Ingredient[]
@@ -353,7 +325,6 @@ export function classifyRecipeItem(
   if (worst === 'safe' && totalAvail <= 5) worst = 'warning';
   return getStockRowStyle(worst, false);
 }
-
 export function classifyBundleItem(
   item: MenuItem,
   allItems: MenuItem[],
@@ -382,7 +353,6 @@ export function classifyBundleItem(
   if (worst === 'safe' && avail <= 5) worst = 'warning';
   return getStockRowStyle(worst, false);
 }
-
 export function classifyAnyMenuItem(
   item: MenuItem,
   allItems: MenuItem[],
@@ -392,7 +362,6 @@ export function classifyAnyMenuItem(
   if (item.stock_type === 'recipe') return classifyRecipeItem(item, ingredients);
   return classifyBundleItem(item, allItems, ingredients);
 }
-
 export function sortByStockPriority<T extends { stock: number; min_stock: number; name: string }>(
   list: T[]
 ): T[] {
@@ -408,7 +377,6 @@ export function sortByStockPriority<T extends { stock: number; min_stock: number
     return a.name.localeCompare(b.name);
   });
 }
-
 export function sortMenuItemsByPriority(
   items: MenuItem[],
   allItems: MenuItem[],
@@ -425,21 +393,18 @@ export function sortMenuItemsByPriority(
     return a.name.localeCompare(b.name);
   });
 }
-
 export function sortRecipesByPriority(
   items: MenuItem[],
   ingredients: Ingredient[]
 ): MenuItem[] {
   return sortMenuItemsByPriority(items, items, ingredients);
 }
-
 export function buildOrderNumber(seq: number): string {
   const now = new Date();
   const mm = String(now.getMonth() + 1).padStart(2, '0');
   const dd = String(now.getDate()).padStart(2, '0');
   return `TIL-${mm}${dd}-${String(seq).padStart(3, '0')}`;
 }
-
 export function exportRowsToCsv(
   filename: string,
   headers: string[],
@@ -465,15 +430,11 @@ export function exportRowsToCsv(
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
-
-/* ================= PER-ITEM TAX HELPERS (NEVER ALTER HPP) ================= */
-
 export function taxModeLabel(mode: TaxMode): string {
   if (mode === 'exempt') return 'Bebas Pajak';
   if (mode === 'inclusive') return 'Inklusif';
   return 'Eksklusif';
 }
-
 export function resolveItemTaxMode(
   item: Pick<MenuItem, 'taxMode'> | undefined,
   settings: Pick<OutletSettings, 'taxEnabled' | 'taxInclusive'>
@@ -484,7 +445,6 @@ export function resolveItemTaxMode(
   if (!settings.taxEnabled) return 'exempt';
   return settings.taxInclusive ? 'inclusive' : 'exclusive';
 }
-
 export function calculateEstimatedBuyerPrice(
   sellPrice: number,
   taxMode: TaxMode,
@@ -517,7 +477,6 @@ export function calculateEstimatedBuyerPrice(
     note: `+${settings.taxName || 'Pajak'} ${rate}% (${formatRupiah(taxPart)}) saat checkout`,
   };
 }
-
 export interface CartTaxLineResult {
   itemId: string;
   taxMode: TaxMode;
@@ -526,7 +485,6 @@ export interface CartTaxLineResult {
   taxAmount: number;
   buyerLineTotal: number;
 }
-
 export interface CartTaxSummary {
   subtotal: number;
   discount: number;
@@ -540,7 +498,6 @@ export interface CartTaxSummary {
   summaryLabel: string;
   byIndex: CartTaxLineResult[];
 }
-
 export function calculateCartTax(
   cartItems: Pick<CartItem, 'itemId' | 'qty' | 'sell_price'>[],
   discountInput: number,
@@ -552,7 +509,6 @@ export function calculateCartTax(
   const discount = Math.min(subtotal, Math.max(0, Math.round(discountInput || 0)));
   const afterDiscount = Math.max(0, subtotal - discount);
   const rate = settings.taxEnabled ? Math.max(0, settings.taxRatePct || 0) : 0;
-
   let remainingDiscount = discount;
   let totalDpp = 0;
   let totalTax = 0;
@@ -560,7 +516,6 @@ export function calculateCartTax(
   let hasInclusive = false;
   let hasExclusive = false;
   let hasExempt = false;
-
   const byIndex: CartTaxLineResult[] = cartItems.map((c, idx) => {
     const lineGross = c.qty * c.sell_price;
     const lineDiscount =
@@ -571,14 +526,11 @@ export function calculateCartTax(
         : 0;
     remainingDiscount = Math.max(0, remainingDiscount - lineDiscount);
     const lineNet = Math.max(0, lineGross - lineDiscount);
-
     const master = itemMap.get(c.itemId);
     const taxMode = resolveItemTaxMode(master, settings);
-
     let taxAmount = 0;
     let dppAmount = lineNet;
     let buyerLineTotal = lineNet;
-
     if (taxMode === 'exempt' || rate <= 0) {
       hasExempt = true;
     } else if (taxMode === 'inclusive') {
@@ -592,11 +544,9 @@ export function calculateCartTax(
       dppAmount = lineNet;
       buyerLineTotal = lineNet + taxAmount;
     }
-
     totalDpp += dppAmount;
     totalTax += taxAmount;
     totalBuyer += buyerLineTotal;
-
     return {
       itemId: c.itemId,
       taxMode,
@@ -606,7 +556,6 @@ export function calculateCartTax(
       buyerLineTotal,
     };
   });
-
   const taxName = settings.taxName || 'Pajak';
   let summaryLabel = `${taxName} ${rate}%`;
   if (hasInclusive && hasExclusive) {
@@ -616,7 +565,6 @@ export function calculateCartTax(
   } else if (hasExempt && !hasExclusive) {
     summaryLabel = 'Bebas Pajak';
   }
-
   return {
     subtotal,
     discount,
@@ -631,4 +579,3 @@ export function calculateCartTax(
     byIndex,
   };
 }
-
