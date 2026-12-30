@@ -27,10 +27,14 @@ export const SYNCED_COLLECTIONS = [
   'pricing_changes',
   'stock_movements',
   'stock_opnames',
+  'staff',
+  'supplierPurchases',
+  'financeEntries',
+  'consignments',
+  'settings',
 ] as const;
 
 export type SyncedCollectionName = (typeof SYNCED_COLLECTIONS)[number];
-
 export const IMMEDIATE_SYNC_COLLECTIONS = new Set<string>(SYNCED_COLLECTIONS);
 
 export const firebaseConfig = {
@@ -117,7 +121,6 @@ export async function queueTenantMutation(params: {
   payload: unknown;
 }): Promise<OfflineQueueEntry> {
   assertRolePermission(params.role, params.collection);
-
   const brandSlug = normalizeBrandSlug(params.tenantId);
   const entry: OfflineQueueEntry = {
     id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -131,9 +134,7 @@ export async function queueTenantMutation(params: {
     synced: false,
     retries: 0,
   };
-
   await enqueueOfflineOp(entry);
-
   if (
     IMMEDIATE_SYNC_COLLECTIONS.has(params.collection) &&
     isFirebaseConfigured &&
@@ -145,7 +146,6 @@ export async function queueTenantMutation(params: {
       // Tetap aman di antrean IndexedDB untuk flush berikutnya
     }
   }
-
   return entry;
 }
 
@@ -198,7 +198,6 @@ async function writeEntryToFirestore(db: Firestore, entry: OfflineQueueEntry): P
 export async function flushOfflineQueue(): Promise<SyncResult> {
   const queue = await getOfflineQueue();
   const pendingEntries = queue.filter((q) => !q.synced);
-
   if (pendingEntries.length === 0) {
     return {
       syncedCount: 0,
@@ -207,7 +206,6 @@ export async function flushOfflineQueue(): Promise<SyncResult> {
       message: 'Semua antrean sudah tersinkron.',
     };
   }
-
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return {
       syncedCount: 0,
@@ -216,7 +214,6 @@ export async function flushOfflineQueue(): Promise<SyncResult> {
       message: `Sedang offline. ${pendingEntries.length} data aman di antrean IndexedDB.`,
     };
   }
-
   const db = getDb();
   if (!db) {
     return {
@@ -226,11 +223,9 @@ export async function flushOfflineQueue(): Promise<SyncResult> {
       message: 'Firebase belum siap; data tetap disimpan di antrean lokal.',
     };
   }
-
   const syncedIds: string[] = [];
   let failedCount = 0;
   let lastError = '';
-
   for (const item of pendingEntries) {
     try {
       await writeEntryToFirestore(db, item);
@@ -241,13 +236,10 @@ export async function flushOfflineQueue(): Promise<SyncResult> {
       console.error('[Firestore Sync Error]', item.collection, item.docId, err);
     }
   }
-
   if (syncedIds.length > 0) {
     await markQueueSynced(syncedIds);
   }
-
   const remaining = (await getOfflineQueue()).filter((q) => !q.synced).length;
-
   return {
     syncedCount: syncedIds.length,
     pendingCount: remaining,
@@ -297,15 +289,7 @@ export function subscribeTenantCollections(
   onCollectionData: (colName: SyncedCollectionName, rows: Record<string, unknown>[]) => void,
   onError?: (colName: SyncedCollectionName, err: Error) => void
 ): Unsubscribe {
-  const coreCollections: SyncedCollectionName[] = [
-    'items',
-    'ingredients',
-    'transactions',
-    'shifts',
-    'categories',
-    'promos',
-  ];
-  const unsubs = coreCollections.map((colName) =>
+  const unsubs = SYNCED_COLLECTIONS.map((colName) =>
     subscribeBrandCollection<Record<string, unknown>>(
       brandSlug,
       colName,
