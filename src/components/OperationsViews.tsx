@@ -2446,4 +2446,5 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
       )}
     </div>
   );
+};
 
