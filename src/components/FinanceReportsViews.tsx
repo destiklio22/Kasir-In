@@ -8,16 +8,31 @@ import type {
   UnifiedLedgerRow,
 } from '../lib/types';
 import { exportRowsToCsv, formatDateTime, formatRupiah } from '../lib/format';
+import { isDateInRange } from '../lib/image';
 
 interface FinanceReportsViewsProps {
   mode: 'finance' | 'reports';
   state: AppState;
+  dateFrom?: string;
+  dateTo?: string;
+  sortOrder?: 'desc' | 'asc';
 }
 
-export function buildUnifiedLedger(state: AppState): {
+export function buildUnifiedLedger(
+  state: AppState,
+  options?: { dateFrom?: string; dateTo?: string; sortOrder?: 'desc' | 'asc' }
+): {
   rows: UnifiedLedgerRow[];
   summary: GlobalCashflowSummary;
 } {
+  const dateFrom = options?.dateFrom || '';
+  const dateTo = options?.dateTo || '';
+  const sortOrder = options?.sortOrder || 'desc';
+  const matchDate = (iso: string) => {
+    if (!dateFrom && !dateTo) return true;
+    return isDateInRange(iso, dateFrom, dateTo);
+  };
+
   const rows: UnifiedLedgerRow[] = [];
   let posCompletedTotal = 0;
   let posVoidedTotal = 0;
@@ -29,12 +44,10 @@ export function buildUnifiedLedger(state: AppState): {
   let cashMovementOutTotal = 0;
 
   for (const tx of state.transactions) {
+    if (!matchDate(tx.createdAt)) continue;
     const isVoided = tx.status === 'voided';
-    if (isVoided) {
-      posVoidedTotal += tx.total;
-    } else {
-      posCompletedTotal += tx.total;
-    }
+    if (isVoided) posVoidedTotal += tx.total;
+    else posCompletedTotal += tx.total;
     rows.push({
       id: `pos:${tx.id}`,
       source: 'pos_sale',
@@ -55,6 +68,7 @@ export function buildUnifiedLedger(state: AppState): {
   }
 
   for (const fe of state.financeEntries) {
+    if (!matchDate(fe.createdAt)) continue;
     const isIn = fe.type === 'income';
     if (isIn) financeIncomeTotal += fe.amount;
     else financeExpenseTotal += fe.amount;
@@ -76,6 +90,7 @@ export function buildUnifiedLedger(state: AppState): {
   }
 
   for (const cm of state.cashMovements) {
+    if (!matchDate(cm.createdAt)) continue;
     const isIn = cm.type === 'in';
     if (isIn) cashMovementInTotal += cm.amount;
     else cashMovementOutTotal += cm.amount;
@@ -98,6 +113,7 @@ export function buildUnifiedLedger(state: AppState): {
   }
 
   for (const sp of state.supplierPurchases) {
+    if (!matchDate(sp.createdAt)) continue;
     supplierPurchaseTotal += sp.totalCost;
     rows.push({
       id: `sup:${sp.id}`,
@@ -117,6 +133,8 @@ export function buildUnifiedLedger(state: AppState): {
   }
 
   for (const c of state.consignments) {
+    const rawDate = c.updatedAt || c.createdAt;
+    if (!matchDate(rawDate)) continue;
     const paid = Math.max(0, c.paidAmount || 0);
     consignmentPaidTotal += paid;
     const isSettled = c.status === 'settled' || (paid > 0 && paid >= c.qtySold * c.unitCost);
@@ -133,12 +151,16 @@ export function buildUnifiedLedger(state: AppState): {
       paymentMethod: c.paymentMethod,
       actor: c.actor || 'Owner',
       status: isSettled ? 'settled' : 'unpaid',
-      createdAt: c.updatedAt || c.createdAt,
+      createdAt: rawDate,
       rawId: c.id,
     });
   }
 
-  rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  rows.sort((a, b) => {
+    const ta = Date.parse(a.createdAt || '') || 0;
+    const tb = Date.parse(b.createdAt || '') || 0;
+    return sortOrder === 'asc' ? ta - tb : tb - ta;
+  });
 
   const totalIn = posCompletedTotal + financeIncomeTotal + cashMovementInTotal;
   const totalOut =
@@ -165,11 +187,21 @@ export function buildUnifiedLedger(state: AppState): {
   };
 }
 
-export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({ mode, state }) => {
+export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
+  mode,
+  state,
+  dateFrom,
+  dateTo,
+  sortOrder = 'desc',
+}) => {
   const [query, setQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<'all' | LedgerSourceType>('all');
   const [dirFilter, setDirFilter] = useState<'all' | LedgerDirection>('all');
-  const { rows, summary } = useMemo(() => buildUnifiedLedger(state), [state]);
+
+  const { rows, summary } = useMemo(
+    () => buildUnifiedLedger(state, { dateFrom, dateTo, sortOrder }),
+    [state, dateFrom, dateTo, sortOrder]
+  );
 
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -218,7 +250,7 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({ mode, 
         <button
           type="button"
           onClick={handleExport}
-          className="min-h-[40px] px-3.5 rounded-xl border border-[#D4D8D1] bg-white text-[#141715] text-[12px] font-semibold flex items-center gap-1.5 hover:bg-[#F6F7F5]"
+          className="min-h-[40px] px-3.5 rounded-xl border border-[#D4D8D1] bg-white text-[#141715] text-[12px] font-semibold flex items-center gap-1.5 hover:bg-[#F6F7F5] cursor-pointer"
         >
           <Download className="w-4 h-4" />
           <span>Ekspor CSV</span>
@@ -235,7 +267,9 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({ mode, 
             {formatRupiah(summary.totalIn)}
           </div>
           <div className="text-[11px] text-[#565E59] mt-1 tabular-nums">
-            POS: {formatRupiah(summary.posCompletedTotal)} · Jurnal: {formatRupiah(summary.financeIncomeTotal)} · Kas: {formatRupiah(summary.cashMovementInTotal)}
+            POS: {formatRupiah(summary.posCompletedTotal)} · Jurnal:{' '}
+            {formatRupiah(summary.financeIncomeTotal)} · Kas:{' '}
+            {formatRupiah(summary.cashMovementInTotal)}
           </div>
         </div>
         <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
@@ -247,7 +281,10 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({ mode, 
             {formatRupiah(summary.totalOut)}
           </div>
           <div className="text-[11px] text-[#565E59] mt-1 tabular-nums">
-            Jurnal: {formatRupiah(summary.financeExpenseTotal)} · Supplier: {formatRupiah(summary.supplierPurchaseTotal)} · Konsinyasi: {formatRupiah(summary.consignmentPaidTotal)} · Kas: {formatRupiah(summary.cashMovementOutTotal)}
+            Jurnal: {formatRupiah(summary.financeExpenseTotal)} · Supplier:{' '}
+            {formatRupiah(summary.supplierPurchaseTotal)} · Konsinyasi:{' '}
+            {formatRupiah(summary.consignmentPaidTotal)} · Kas:{' '}
+            {formatRupiah(summary.cashMovementOutTotal)}
           </div>
         </div>
         <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
