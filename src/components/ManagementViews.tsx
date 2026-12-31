@@ -50,6 +50,7 @@ import {
 } from '../lib/format';
 import {
   calculatePurchasePreview,
+  getDefaultConversionFactor,
   getPurchaseUnitOptions,
 } from '../lib/stock';
 import { MenuPhotoField } from './MenuPhotoField';
@@ -825,7 +826,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   const restockPreview = useMemo(() => {
     if (!restockTarget) return null;
     return calculatePurchasePreview({
-      oldQty: restockTarget.oldQty,
+      oldStock: restockTarget.oldQty,
       oldAvgCost: restockTarget.oldAvgCost,
       oldUnitCost: restockTarget.oldUnitCost,
       inputQty: parseNumericInput(restockQty),
@@ -931,7 +932,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                                   type="button"
                                   onClick={() => {
                                     const opts = getPurchaseUnitOptions(item.unit);
-                                    const defOpt = opts[0];
+                                    const defUnit = opts[0] || item.unit;
                                     setRestockTarget({
                                       type: 'finished',
                                       id: item.id,
@@ -939,11 +940,11 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                                       unit: item.unit,
                                       oldQty: item.stock,
                                       oldAvgCost: item.avg_cost_per_unit,
-                                      oldUnitCost: item.last_unit_cost || item.avg_cost_per_unit,
+                                      oldUnitCost: item.latest_cost_per_unit || item.avg_cost_per_unit,
                                     });
                                     setRestockQty('');
-                                    setRestockUnit(defOpt?.unit || item.unit);
-                                    setRestockConv(String(defOpt?.factor || 1));
+                                    setRestockUnit(defUnit);
+                                    setRestockConv(String(getDefaultConversionFactor(defUnit, item.unit)));
                                     setRestockUnitPrice('');
                                     setRestockCostMethod(state.settings.costMethod);
                                     setRestockNote('');
@@ -1145,7 +1146,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                               type="button"
                               onClick={() => {
                                 const opts = getPurchaseUnitOptions(ing.unit);
-                                const defOpt = opts[0];
+                                const defUnit = opts[0] || ing.unit;
                                 setRestockTarget({
                                   type: 'ingredient',
                                   id: ing.id,
@@ -1153,11 +1154,11 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                                   unit: ing.unit,
                                   oldQty: ing.stock,
                                   oldAvgCost: ing.avg_cost_per_unit,
-                                  oldUnitCost: ing.last_unit_cost || ing.avg_cost_per_unit,
+                                  oldUnitCost: ing.latest_cost_per_unit || ing.avg_cost_per_unit,
                                 });
                                 setRestockQty('');
-                                setRestockUnit(defOpt?.unit || ing.unit);
-                                setRestockConv(String(defOpt?.factor || 1));
+                                setRestockUnit(defUnit);
+                                setRestockConv(String(getDefaultConversionFactor(defUnit, ing.unit)));
                                 setRestockUnitPrice('');
                                 setRestockCostMethod(state.settings.costMethod);
                                 setRestockNote('');
@@ -2258,16 +2259,13 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                     onChange={(e) => {
                       const u = e.target.value;
                       setRestockUnit(u);
-                      const opt = getPurchaseUnitOptions(restockTarget.unit).find(
-                        (o) => o.unit === u
-                      );
-                      setRestockConv(String(opt?.factor || 1));
+                      setRestockConv(String(getDefaultConversionFactor(u, restockTarget.unit)));
                     }}
                     className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] bg-white text-[#141715]"
                   >
-                    {getPurchaseUnitOptions(restockTarget.unit).map((o) => (
-                      <option key={o.unit} value={o.unit} className="bg-white text-[#141715]">
-                        {o.label}
+                    {getPurchaseUnitOptions(restockTarget.unit).map((u) => (
+                      <option key={u} value={u} className="bg-white text-[#141715]">
+                        {u}
                       </option>
                     ))}
                   </select>
@@ -2304,7 +2302,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] bg-white"
                 >
                   <option value="moving_average">Moving Average</option>
-                  <option value="last_purchase">Last Purchase</option>
+                  <option value="latest">Last Purchase (Harga Baru)</option>
                 </select>
               </div>
               <div>
@@ -2318,11 +2316,18 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               {restockPreview && (
                 <div className="p-3 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] text-[12px] tabular-nums space-y-1">
                   <div>
-                    Masuk: <strong>+{restockPreview.addedBaseQty} {restockTarget.unit}</strong> → Stok
-                    baru: <strong>{restockPreview.newQty} {restockTarget.unit}</strong>
+                    Masuk:{' '}
+                    <strong>
+                      +{Number(restockPreview.baseQtyAdded.toFixed(3))} {restockTarget.unit}
+                    </strong>{' '}
+                    → Stok baru:{' '}
+                    <strong>
+                      {Number((restockTarget.oldQty + restockPreview.baseQtyAdded).toFixed(3))}{' '}
+                      {restockTarget.unit}
+                    </strong>
                   </div>
                   <div>
-                    HPP baru: <strong>{formatRupiah(restockPreview.newAvgCost)}</strong> /{' '}
+                    HPP baru: <strong>{formatRupiah(restockPreview.nextEffectiveHpp)}</strong> /{' '}
                     {restockTarget.unit}
                   </div>
                 </div>
