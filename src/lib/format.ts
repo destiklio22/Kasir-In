@@ -129,7 +129,7 @@ export function calculateOnlineDiffPct(onlinePrice: number, offlinePrice: number
 
 export function formatRupiah(value: number): string {
   const safe = Number.isFinite(value) ? Math.round(value) : 0;
-  const prefix = safe < 0 ? '-Rp ' : 'Rp ';
+  const prefix = safe < 0 ? '-Rp' : 'Rp';
   return prefix + Math.abs(safe).toLocaleString('id-ID');
 }
 
@@ -155,7 +155,7 @@ export function parseCurrencyInput(raw: unknown): number {
   const digits = text.replace(/\D/g, '');
   if (!digits) return 0;
   const n = Number(digits);
-  return Number.isFinite(n) && n > 0 ? n : 0;
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
 }
 
 export function parseNumericInput(raw: unknown): number {
@@ -567,6 +567,7 @@ export function calculateCartTax(
   let hasInclusive = false;
   let hasExclusive = false;
   let hasExempt = false;
+
   const byIndex: CartTaxLineResult[] = cartItems.map((c, idx) => {
     const lineGross = c.qty * c.sell_price;
     const lineDiscount =
@@ -582,6 +583,7 @@ export function calculateCartTax(
     let taxAmount = 0;
     let dppAmount = lineNet;
     let buyerLineTotal = lineNet;
+
     if (taxMode === 'exempt' || rate <= 0) {
       hasExempt = true;
     } else if (taxMode === 'inclusive') {
@@ -595,9 +597,11 @@ export function calculateCartTax(
       dppAmount = lineNet;
       buyerLineTotal = lineNet + taxAmount;
     }
+
     totalDpp += dppAmount;
     totalTax += taxAmount;
     totalBuyer += buyerLineTotal;
+
     return {
       itemId: c.itemId,
       taxMode,
@@ -607,6 +611,7 @@ export function calculateCartTax(
       buyerLineTotal,
     };
   });
+
   const taxName = settings.taxName || 'Pajak';
   let summaryLabel = `${taxName} ${rate}%`;
   if (hasInclusive && hasExclusive) {
@@ -616,6 +621,7 @@ export function calculateCartTax(
   } else if (hasExempt && !hasExclusive) {
     summaryLabel = 'Bebas Pajak';
   }
+
   return {
     subtotal,
     discount,
