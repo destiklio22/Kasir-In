@@ -32,7 +32,6 @@ import {
   SALES_CHANNELS,
   calculateAvailablePortions,
   calculateBundleNormalPrice,
-  calculateEstimatedBuyerPrice,
   calculateItemHpp,
   calculateRawPortions,
   calculateRecommendedPrice,
@@ -199,7 +198,12 @@ function parseSimpleCsv(text: string): Record<string, string>[] {
     for (let i = 0; i < line.length; i++) {
       const ch = line[i];
       if (ch === '"') {
-        quoted = !quoted;
+        if (quoted && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          quoted = !quoted;
+        }
       } else if (ch === ',' && !quoted) {
         out.push(cur.trim());
         cur = '';
@@ -1184,7 +1188,10 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               type="button"
               onClick={() => {
                 const entries = state.ingredients
-                  .filter((ing) => opnameValues[`ing_${ing.id}`] !== undefined && opnameValues[`ing_${ing.id}`] !== '')
+                  .filter(
+                    (ing) =>
+                      opnameValues[`ing_${ing.id}`] !== undefined && opnameValues[`ing_${ing.id}`] !== ''
+                  )
                   .map((ing) => ({
                     targetType: 'ingredient' as const,
                     targetId: ing.id,
@@ -1703,7 +1710,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
             onSubmit={(e) => {
               e.preventDefault();
               if (!catName.trim()) return;
-              const slug = (catSlug.trim() || catName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_'));
+              const slug = catSlug.trim() || catName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
               handlers.onSaveCategory({ id: editingCat?.id, name: catName.trim(), slug });
               setCatModalOpen(false);
               flash('Kategori disimpan.');
@@ -1899,7 +1906,9 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               }
 
               setAdjustTarget(null);
-              flash(`Stok ${adjustName.trim()} diperbarui menjadi ${nextStock} ${adjustUnit || adjustTarget.unit}.`);
+              flash(
+                `Stok ${adjustName.trim()} diperbarui menjadi ${nextStock} ${adjustUnit || adjustTarget.unit}.`
+              );
             }}
             className="bg-white w-full sm:max-w-md max-h-[92vh] rounded-t-2xl sm:rounded-2xl border border-[#E4E6E2] flex flex-col overflow-hidden text-[13px]"
           >
@@ -2704,7 +2713,10 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
             onSubmit={(e) => {
               e.preventDefault();
               if (!prmName.trim() || prmChannels.length === 0) return;
-              const pct = Math.min(95, Math.max(1, parseNumericInput(prmPct) || editingPromo?.discountPct || 10));
+              const pct = Math.min(
+                95,
+                Math.max(1, parseNumericInput(prmPct) || editingPromo?.discountPct || 10)
+              );
               const targetItemId =
                 prmTargetMode === 'all'
                   ? 'all'
