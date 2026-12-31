@@ -107,13 +107,9 @@ export function buildUnifiedLedger(
   let cashMovementInTotal = 0;
   let cashMovementOutTotal = 0;
 
-  // Map relasi financeEntry <-> cashMovement agar tidak dobel hitung
-  const linkedCashMovementIds = new Set<string>();
   const financeByLinkedCashId = new Map<string, (typeof state.financeEntries)[number]>();
-
   for (const fe of state.financeEntries) {
     if (fe.linkedCashMovementId) {
-      linkedCashMovementIds.add(fe.linkedCashMovementId);
       financeByLinkedCashId.set(fe.linkedCashMovementId, fe);
     }
   }
@@ -166,7 +162,7 @@ export function buildUnifiedLedger(
       id: `fin:${fe.id}`,
       source: cls.source,
       sourceLabel: cls.sourceLabel,
-      refNo: fe.id.slice(0, 8).toUpperCase(),
+      refNo: fe.id,
       title: fe.category,
       subtitle: fe.note ? `${fe.note} · ${drawerNote}` : drawerNote,
       direction: isIn ? 'in' : 'out',
@@ -186,7 +182,6 @@ export function buildUnifiedLedger(
     const linkedFe = financeByLinkedCashId.get(cm.id);
     const isLinkedToFinance = Boolean(linkedFe);
 
-    // Hanya hitung ke cashMovementTotal jika bukan tautan langsung dari financeEntries
     if (!isLinkedToFinance) {
       if (isIn) cashMovementInTotal += cm.amount;
       else cashMovementOutTotal += cm.amount;
@@ -196,7 +191,7 @@ export function buildUnifiedLedger(
       id: `cm:${cm.id}`,
       source: 'cash_movement',
       sourceLabel: isLinkedToFinance ? 'Kas Shift (Tautan)' : 'Kas Shift',
-      refNo: cm.id.slice(0, 8).toUpperCase(),
+      refNo: cm.id,
       title: cm.category || (isIn ? 'Kas Masuk' : 'Kas Keluar'),
       subtitle: isLinkedToFinance
         ? `${cm.note || linkedFe?.category || 'Tautan Jurnal'} · Sudah dihitung di Jurnal`
@@ -213,7 +208,6 @@ export function buildUnifiedLedger(
     });
   }
 
-  // Hitung total Pembelian Supplier dari supplierPurchases (fallback ke financeEntries jika kosong)
   const purchaseDatesInRange = state.supplierPurchases.filter((p) => matchDate(p.createdAt));
   if (purchaseDatesInRange.length > 0) {
     for (const sp of purchaseDatesInRange) {
@@ -222,7 +216,7 @@ export function buildUnifiedLedger(
         id: `sup:${sp.id}`,
         source: 'supplier_purchase',
         sourceLabel: 'Belanja Supplier',
-        refNo: sp.id.slice(0, 8).toUpperCase(),
+        refNo: sp.id,
         title: `${sp.targetName} (${sp.qty} ${sp.unit})`,
         subtitle: sp.supplierName || sp.note,
         direction: 'out',
@@ -236,7 +230,12 @@ export function buildUnifiedLedger(
     }
   } else {
     supplierPurchaseTotal = state.financeEntries
-      .filter((fe) => matchDate(fe.createdAt) && fe.type === 'expense' && fe.category === 'Pembelian Supplier')
+      .filter(
+        (fe) =>
+          matchDate(fe.createdAt) &&
+          fe.type === 'expense' &&
+          fe.category === 'Pembelian Supplier'
+      )
       .reduce((s, fe) => s + fe.amount, 0);
   }
 
@@ -250,7 +249,7 @@ export function buildUnifiedLedger(
       id: `con:${c.id}`,
       source: 'consignment',
       sourceLabel: 'Konsinyasi',
-      refNo: c.id.slice(0, 8).toUpperCase(),
+      refNo: c.id,
       title: `${c.itemName} · ${c.consignorName}`,
       subtitle: `Terjual ${c.qtySold}/${c.qtyInitial} · Dibayar ${formatRupiah(paid)}`,
       direction: paid > 0 ? 'out' : 'neutral',
@@ -270,9 +269,13 @@ export function buildUnifiedLedger(
     return sortOrder === 'asc' ? ta - tb : tb - ta;
   });
 
-  // Hindari double-count Pembelian Supplier bila sudah masuk di supplierPurchases
   const supplierFromFinanceInRange = state.financeEntries
-    .filter((fe) => matchDate(fe.createdAt) && fe.type === 'expense' && fe.category === 'Pembelian Supplier')
+    .filter(
+      (fe) =>
+        matchDate(fe.createdAt) &&
+        fe.type === 'expense' &&
+        fe.category === 'Pembelian Supplier'
+    )
     .reduce((s, fe) => s + fe.amount, 0);
   const adjustedFinanceExpense = Math.max(
     0,
@@ -285,8 +288,6 @@ export function buildUnifiedLedger(
     cashMovementOutTotal +
     supplierPurchaseTotal +
     consignmentPaidTotal;
-
-  void linkedCashMovementIds;
 
   return {
     rows,
@@ -362,17 +363,17 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-[20px] font-bold text-[#141715]">
+          <h2 className="text-[18px] font-bold text-[#141715]">
             {mode === 'finance' ? 'Arus Keuangan Global' : 'Laporan & Riwayat Transaksi'}
-          </h1>
-          <p className="text-[13px] text-[#565E59]">
+          </h2>
+          <p className="text-[12px] text-[#565E59]">
             Rekap pemasukan, pengeluaran non-modal, belanja stok, dan arus kas tanpa hitung ganda.
           </p>
         </div>
         <button
           type="button"
           onClick={handleExport}
-          className="min-h-[40px] px-3.5 rounded-xl border border-[#D4D8D1] bg-white text-[#141715] text-[12px] font-semibold flex items-center gap-1.5 hover:bg-[#F6F7F5] cursor-pointer"
+          className="min-h-[38px] px-3.5 rounded-xl border border-accent bg-white text-accent text-[12px] font-bold flex items-center gap-1.5 hover:bg-[#F6F7F5] cursor-pointer"
         >
           <Download className="w-4 h-4" />
           <span>Ekspor CSV</span>
@@ -414,11 +415,11 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
         <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
           <div className="flex items-center justify-between text-[12px] text-[#565E59]">
             <span>Arus Bersih Global</span>
-            <Wallet className="w-4 h-4 text-[#1B4332]" />
+            <Wallet className="w-4 h-4 text-accent" />
           </div>
           <div
             className={`text-[20px] font-bold tabular-nums mt-1 ${
-              summary.netFlow >= 0 ? 'text-[#1B4332]' : 'text-[#991B1B]'
+              summary.netFlow >= 0 ? 'text-accent' : 'text-[#991B1B]'
             }`}
           >
             {formatRupiah(summary.netFlow)}
@@ -498,7 +499,7 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
                         r.source === 'supplier_purchase'
                           ? 'bg-[#FEF3C7] text-[#92400E]'
                           : r.source === 'finance_entry'
-                            ? 'bg-[#EBF3EE] text-[#1B4332]'
+                            ? 'bg-[#EBF3EE] text-accent'
                             : 'bg-[#EEF0EC] text-[#141715]'
                       }`}
                     >
