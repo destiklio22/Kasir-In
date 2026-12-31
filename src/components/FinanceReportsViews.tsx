@@ -19,7 +19,6 @@ export function buildUnifiedLedger(state: AppState): {
   summary: GlobalCashflowSummary;
 } {
   const rows: UnifiedLedgerRow[] = [];
-
   let posCompletedTotal = 0;
   let posVoidedTotal = 0;
   let financeIncomeTotal = 0;
@@ -59,7 +58,6 @@ export function buildUnifiedLedger(state: AppState): {
     const isIn = fe.type === 'income';
     if (isIn) financeIncomeTotal += fe.amount;
     else financeExpenseTotal += fe.amount;
-
     rows.push({
       id: `fin:${fe.id}`,
       source: 'finance_entry',
@@ -81,7 +79,6 @@ export function buildUnifiedLedger(state: AppState): {
     const isIn = cm.type === 'in';
     if (isIn) cashMovementInTotal += cm.amount;
     else cashMovementOutTotal += cm.amount;
-
     rows.push({
       id: `cm:${cm.id}`,
       source: 'cash_movement',
@@ -172,7 +169,6 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({ mode, 
   const [query, setQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<'all' | LedgerSourceType>('all');
   const [dirFilter, setDirFilter] = useState<'all' | LedgerDirection>('all');
-
   const { rows, summary } = useMemo(() => buildUnifiedLedger(state), [state]);
 
   const filteredRows = useMemo(() => {
@@ -209,7 +205,7 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({ mode, 
   };
 
   return (
-    <div className="p-4 lg:p-6 space-y-4 max-w-6xl mx-auto pb-16">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[20px] font-bold text-[#141715]">
@@ -242,7 +238,6 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({ mode, 
             POS: {formatRupiah(summary.posCompletedTotal)} · Jurnal: {formatRupiah(summary.financeIncomeTotal)} · Kas: {formatRupiah(summary.cashMovementInTotal)}
           </div>
         </div>
-
         <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
           <div className="flex items-center justify-between text-[12px] text-[#565E59]">
             <span>Total Pengeluaran Global</span>
@@ -255,7 +250,6 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({ mode, 
             Jurnal: {formatRupiah(summary.financeExpenseTotal)} · Supplier: {formatRupiah(summary.supplierPurchaseTotal)} · Konsinyasi: {formatRupiah(summary.consignmentPaidTotal)} · Kas: {formatRupiah(summary.cashMovementOutTotal)}
           </div>
         </div>
-
         <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
           <div className="flex items-center justify-between text-[12px] text-[#565E59]">
             <span>Arus Bersih Global</span>
