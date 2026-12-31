@@ -262,6 +262,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
   const [resetConfirmText, setResetConfirmText] = useState('');
   const [resetIngredientStock, setResetIngredientStock] = useState(false);
   const [stockResetTarget, setStockResetTarget] = useState<'zero' | 'initial'>('zero');
+
   const [reimbShiftId, setReimbShiftId] = useState<string | null>(null);
   const [reimbAmountInput, setReimbAmountInput] = useState('');
   const [reimbMethod, setReimbMethod] = useState<ReimbursementMethod>('tunai');
@@ -272,7 +273,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
     () => (reimbShiftId ? state.shifts.find((sh) => sh.id === reimbShiftId) || null : null),
     [reimbShiftId, state.shifts]
   );
-
   const activeShift = state.shifts.find((s) => s.status === 'open') || null;
   const activeStaffNames = state.staff.filter((s) => s.active).map((s) => s.name);
 
@@ -314,7 +314,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
   const finishedItems = state.items.filter((i) => i.stock_type === 'finished');
   const purTargetList = purType === 'ingredient' ? state.ingredients : finishedItems;
   const selectedPurTarget = purTargetList.find((x) => x.id === purTargetId) || purTargetList[0];
-
   const filteredPurchases = useMemo(
     () => state.supplierPurchases.filter((p) => isDateInRange(p.createdAt, purFrom, purTo)),
     [state.supplierPurchases, purFrom, purTo]
@@ -822,7 +821,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
               Catat pengeluaran/pemasukan di luar modal (token listrik, air PDAM, internet, gaji) tanpa mencampur HPP stok.
             </p>
           </div>
-
           {onAddFinanceEntry ? (
             <form
               onSubmit={(e) => {
@@ -830,7 +828,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 const amount = parseCurrencyInput(finAmount);
                 const category = finCategory.trim();
                 if (amount <= 0 || !category) return;
-
                 onAddFinanceEntry({
                   type: finType,
                   amount,
@@ -840,7 +837,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   staffName: finStaff.trim() || state.settings.cashierName,
                   includeInCashDrawer: Boolean(activeShift) && finCashDrawer,
                 });
-
                 setFinAmount('');
                 setFinNote('');
                 setFinReceipt(undefined);
@@ -879,7 +875,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   </button>
                 </div>
               </div>
-
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Kategori</label>
@@ -899,7 +894,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                     <option value="Gaji / Operasional" />
                   </datalist>
                 </div>
-
                 <div>
                   <label className="block font-semibold mb-1">Nominal (Rp)</label>
                   <input
@@ -912,7 +906,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                     className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] font-semibold tabular-nums"
                   />
                 </div>
-
                 <div>
                   <label className="block font-semibold mb-1">Petugas</label>
                   <input
@@ -928,7 +921,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                     ))}
                   </datalist>
                 </div>
-
                 <div>
                   <label className="block font-semibold mb-1">Catatan / No. ID</label>
                   <input
@@ -939,7 +931,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   />
                 </div>
               </div>
-
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-4 text-[12px]">
                   <label className="inline-flex items-center gap-2 px-3 h-9 rounded-xl border border-dashed border-[#CBD0C8] bg-[#F6F7F5] cursor-pointer font-semibold">
@@ -972,7 +963,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                     </span>
                   )}
                 </div>
-
                 <button
                   type="submit"
                   className="min-h-[40px] px-5 rounded-xl bg-accent text-white font-bold cursor-pointer"
@@ -980,7 +970,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   Simpan Catatan Keuangan
                 </button>
               </div>
-
               {finReceipt && (
                 <div className="flex items-center gap-3">
                   <img
@@ -1004,7 +993,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
               Prop <code>onAddFinanceEntry</code> belum diteruskan dari <code>App.tsx</code>.
             </div>
           )}
-
           <FinanceReportsViews mode="finance" state={state} />
         </div>
       )}
@@ -1090,7 +1078,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                     </span>
                   </div>
                   <div className="text-[12px] text-[#565E59]">
-                    Kasir: <strong className="text-[#141715]">{activeShift.cashierName}</strong> • Mulai{' '}
+                    Kasir: <strong className="text-[#141715]">{activeShift.cashierName}</strong> · Mulai{' '}
                     {formatDateTime(activeShift.openedAt)}
                   </div>
                   <div className="border-t border-[#E4E6E2] pt-2.5 space-y-1.5">
@@ -1256,7 +1244,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                           </div>
                           <div className="text-[12px] text-[#565E59] tabular-nums">
                             Buka {formatDateTime(s.openedAt)}
-                            {s.closedAt ? ` • Tutup ${formatDateTime(s.closedAt)}` : ''}
+                            {s.closedAt ? ` · Tutup ${formatDateTime(s.closedAt)}` : ''}
                           </div>
                           {s.diffReason && (
                             <div className="text-[12px] text-[#991B1B] mt-0.5">
@@ -1265,7 +1253,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                           )}
                           {s.reviewedAt && (
                             <div className="text-[11px] text-[#565E59]">
-                              Direview {s.reviewedBy || 'Owner'} • {formatDateTime(s.reviewedAt)}
+                              Direview {s.reviewedBy || 'Owner'} · {formatDateTime(s.reviewedAt)}
                             </div>
                           )}
                         </div>
@@ -1432,8 +1420,8 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                             method: e.target.value as PrintMethod,
                             connectionLabel:
                               e.target.value === 'rawbt'
-                                ? `${title} • Bluetooth RawBT`
-                                : `${title} • USB / LAN Browser`,
+                                ? `${title} · Bluetooth RawBT`
+                                : `${title} · USB / LAN Browser`,
                           })
                         }
                         className="w-full h-9 px-2 rounded-lg border border-[#D4D8D1] bg-white"
@@ -1584,7 +1572,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
             </div>
             <div className="pt-3 border-t border-[#E4E6E2] flex flex-wrap items-center justify-between gap-3 text-[12px]">
               <div className="text-[#565E59] tabular-nums">
-                Preview: Aksen <strong className="text-[#141715]">{draftAccent}</strong> • Background{' '}
+                Preview: Aksen <strong className="text-[#141715]">{draftAccent}</strong> · Background{' '}
                 <strong className="text-[#141715]">{draftBg}</strong>
               </div>
               <div className="flex items-center gap-2">
@@ -1867,6 +1855,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 Perbarui PIN
               </button>
             </form>
+
             <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-3 text-[13px] flex flex-col justify-between">
               <div className="space-y-2">
                 <div className="flex items-center gap-2 font-bold text-[15px]">
@@ -1874,7 +1863,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   <span>Antrean Offline & Instalasi PWA</span>
                 </div>
                 <p className="text-[12px] text-[#565E59]">
-                  Tenant: <strong>{state.settings.tenantId}</strong> • Role:{' '}
+                  Tenant: <strong>{state.settings.tenantId}</strong> · Role:{' '}
                   <strong>{mode === 'owner' ? 'Owner' : 'Kasir'}</strong>
                 </p>
                 <div className="p-3 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] flex items-center justify-between">
@@ -2054,7 +2043,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 <div key={log.id} className="px-4 py-2.5 flex items-start justify-between gap-3">
                   <div>
                     <span className="font-bold text-[#141715]">{log.action}</span>{' '}
-                    <span className="text-[#565E59]">• {log.actor}</span>
+                    <span className="text-[#565E59]">· {log.actor}</span>
                     <div className="text-[#565E59] mt-0.5">{log.detail}</div>
                   </div>
                   <span className="text-[#848C86] tabular-nums shrink-0">
@@ -2229,7 +2218,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   Catat Penggantian Kasir
                 </h3>
                 <p className="text-[12px] text-[#565E59] mt-0.5">
-                  {activeReimbShift.cashierName} • Tutup {formatDateTime(activeReimbShift.closedAt || activeReimbShift.openedAt)}
+                  {activeReimbShift.cashierName} · Tutup {formatDateTime(activeReimbShift.closedAt || activeReimbShift.openedAt)}
                 </p>
               </div>
               <div className="grid grid-cols-3 gap-2 p-3 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] text-[12px] tabular-nums">
@@ -2323,7 +2312,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                       <div key={r.id} className="flex items-center justify-between gap-2 bg-[#F6F7F5] rounded-lg px-2.5 py-1.5">
                         <div className="min-w-0 truncate">
                           <span className="font-semibold">{REIMB_METHOD_LABELS[r.method]}</span>
-                          {r.note ? ` • ${r.note}` : ''}
+                          {r.note ? ` · ${r.note}` : ''}
                           <span className="text-[#7A827D] ml-1">({formatDateTime(r.recordedAt)})</span>
                         </div>
                         <span className="font-bold tabular-nums shrink-0">{formatRupiah(r.amount)}</span>
