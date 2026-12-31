@@ -203,7 +203,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             sh.status === 'closed' &&
             isDateInRange(sh.closedAt || sh.openedAt, dateFrom, dateTo)
         )
-        .sort((a, b) => compareIso(a.closedAt || a.openedAt, b.closedAt || b.openedAt, sortOrder)),
+        .sort((a, b) => compareIso(a.closedAt || sh.openedAt, b.closedAt || sh.openedAt, sortOrder)),
     [state.shifts, dateFrom, dateTo, sortOrder]
   );
 
@@ -319,7 +319,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     [stockValuationRows]
   );
 
-  // Seri Pengunjung: Per Jam / Harian / Mingguan / Bulanan
   const visitorSeries = useMemo(() => {
     const map = new Map<
       string,
@@ -402,7 +401,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       return Array.from(map.values()).sort((a, b) => a.key.localeCompare(b.key));
     }
 
-    // monthly
     completedTx.forEach((tx) => {
       const key = (tx.createdAt || '').slice(0, 7);
       if (!key) return;
@@ -709,7 +707,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     );
   };
 
-  // Hitung koordinat SVG Line Chart untuk tab Grafik Pengunjung
   const chartW = 760;
   const chartH = 220;
   const padL = 36;
@@ -735,7 +732,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           1
         )} L ${chartPoints[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`
       : '';
-  const activePoint = hoveredIdx !== null ? chartPoints[hoveredIdx] : peakPoint ? chartPoints.find((p) => p.key === peakPoint.key) : null;
+  const activePoint =
+    hoveredIdx !== null
+      ? chartPoints[hoveredIdx]
+      : peakPoint
+        ? chartPoints.find((p) => p.key === peakPoint.key)
+        : null;
 
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-6xl mx-auto pb-16">
@@ -756,7 +758,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         </button>
       </div>
 
-      <div role="tablist" aria-label="Tab Laporan Lengkap" className="flex flex-wrap gap-1.5 pb-1">
+      <div
+        role="tablist"
+        aria-label="Tab Laporan Lengkap"
+        className="flex flex-nowrap overflow-x-auto gap-1.5 pb-1.5"
+      >
         {TABS.map((t) => {
           const badge =
             (t.id === 'shift_variance' || t.id === 'variance_audit') &&
@@ -882,6 +888,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           dateFrom={dateFrom}
           dateTo={dateTo}
           sortOrder={sortOrder}
+          showHeaderExport={false}
         />
       )}
 
@@ -904,7 +911,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </div>
             <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
               <div className="text-[12px] text-[#565E59]">Rata-rata Nota</div>
-              <div className="text-[19px] font-bold tabular-nums mt-1">{formatRupiah(avgTicket)}</div>
+              <div className="text-[19px] font-bold tabular-nums mt-1">
+                {formatRupiah(avgTicket)}
+              </div>
             </div>
           </div>
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
@@ -930,7 +939,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       <td className="py-2.5 px-3">{channelLabel(tx.channel)}</td>
                       <td className="py-2.5 px-3">
                         {tx.cashierName}
-                        {tx.staffName && tx.staffName !== tx.cashierName ? ` • ${tx.staffName}` : ''}
+                        {tx.staffName && tx.staffName !== tx.cashierName
+                          ? ` • ${tx.staffName}`
+                          : ''}
                       </td>
                       <td className="py-2.5 px-3 uppercase">{tx.paymentMethod}</td>
                       <td className="py-2.5 px-4 text-right font-bold tabular-nums">
@@ -990,9 +1001,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="font-bold text-[15px] text-[#141715]">
-                  Grafik Garis Pengunjung
-                </h3>
+                <h3 className="font-bold text-[15px] text-[#141715]">Grafik Garis Pengunjung</h3>
                 {activePoint && (
                   <p className="text-[12px] text-[#565E59] tabular-nums">
                     Titik aktif: <strong className="text-[#141715]">{activePoint.label}</strong> •{' '}
@@ -1041,7 +1050,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   role="img"
                   aria-label="Grafik garis pengunjung"
                 >
-                  {/* Garis grid horizontal */}
                   {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
                     const y = padT + plotH - frac * plotH;
                     const val = Math.round(maxVisitors * frac);
@@ -1068,9 +1076,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     );
                   })}
 
-                  {/* Area tipis di bawah garis */}
                   <path d={areaPath} fill="#1B4332" fillOpacity="0.1" />
-                  {/* Garis utama */}
                   <path
                     d={linePath}
                     fill="none"
@@ -1080,7 +1086,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     strokeLinecap="round"
                   />
 
-                  {/* Titik & label sumbu X */}
                   {chartPoints.map((p, idx) => {
                     const step = Math.max(1, Math.ceil(chartPoints.length / 12));
                     const showLabel = idx % step === 0 || idx === chartPoints.length - 1;
@@ -1251,7 +1256,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <div className="px-4 py-3 border-b border-[#E4E6E2] flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-[14px]">Rincian Modal per Item</span>
               <span className="text-[11px] text-[#565E59]">
-                Valuasi: {state.settings.costMethod === 'latest' ? 'Harga Baru' : 'Moving Average'} (estimasi stok saat ini)
+                Valuasi:{' '}
+                {state.settings.costMethod === 'latest' ? 'Harga Baru' : 'Moving Average'} (estimasi
+                stok saat ini)
               </span>
             </div>
             <div className="overflow-x-auto">
