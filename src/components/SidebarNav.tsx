@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
   Boxes,
@@ -112,21 +112,12 @@ const NAV_GROUPS: NavGroupConfig[] = [
 
 const ALL_ROUTE_IDS: SidebarRoute[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => i.id));
 
-const findGroupByRoute = (route: SidebarRoute): NavGroupConfig['key'] => {
-  for (const group of NAV_GROUPS) {
-    if (group.items.some((item) => item.id === route)) return group.key;
-  }
-  return 'ops';
-};
-
-const createClosedGroupsWithActive = (
-  activeKey: NavGroupConfig['key']
-): Record<NavGroupConfig['key'], boolean> => ({
-  ops: activeKey === 'ops',
-  catalog: activeKey === 'catalog',
-  stock: activeKey === 'stock',
-  finance: activeKey === 'finance',
-  system: activeKey === 'system',
+const createClosedGroups = (): Record<NavGroupConfig['key'], boolean> => ({
+  ops: false,
+  catalog: false,
+  stock: false,
+  finance: false,
+  system: false,
 });
 
 export const SidebarNav: React.FC<SidebarNavProps> = ({
@@ -150,14 +141,9 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   isRefreshing = false,
   onExportData,
 }) => {
-  const [openGroups, setOpenGroups] = useState<Record<NavGroupConfig['key'], boolean>>(() =>
-    createClosedGroupsWithActive(findGroupByRoute(activeRoute))
+  const [openGroups, setOpenGroups] = useState<Record<NavGroupConfig['key'], boolean>>(
+    createClosedGroups
   );
-
-  useEffect(() => {
-    const activeKey = findGroupByRoute(activeRoute);
-    setOpenGroups((prev) => (prev[activeKey] ? prev : { ...prev, [activeKey]: true }));
-  }, [activeRoute]);
 
   const isStaffRestrictedView = mode !== 'owner' && Boolean(allowedRoutes);
 
@@ -490,3 +476,4 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     </>
   );
 };
+
