@@ -610,7 +610,7 @@ export default function App() {
   );
 
   const requestOwnerUnlock = useCallback(
-    (targetRoute: SidebarRoute = 'mgmt_items') => {
+    (targetRoute: SidebarRoute = 'pos') => {
       setPinRequest({
         title: 'Masuk Mode Owner',
         description: 'Masukkan PIN Owner untuk membuka manajemen, laporan, dan pengaturan.',
@@ -706,7 +706,7 @@ export default function App() {
       }));
       toast('Mode Owner dikunci.');
     } else {
-      requestOwnerUnlock('mgmt_items');
+      requestOwnerUnlock('pos');
     }
   };
 
@@ -2715,7 +2715,7 @@ export default function App() {
   const handleRoleSwitcherChange = (val: string) => {
     if (val === currentSwitcherValue) return;
     if (val === '__owner__') {
-      requestOwnerUnlock('mgmt_items');
+      requestOwnerUnlock('pos');
       return;
     }
     if (val === '__logout__' || val === '__locked__') {
@@ -3075,7 +3075,7 @@ export default function App() {
               ),
             }))
           }
-          onRequestOwnerMode={() => requestOwnerUnlock('mgmt_items')}
+          onRequestOwnerMode={() => requestOwnerUnlock('pos')}
         />
       )}
       <RoleSwitchModal
@@ -3102,7 +3102,7 @@ export default function App() {
         }
         onRequestOwnerMode={() => {
           setSwitchTargetStaffId(null);
-          requestOwnerUnlock('mgmt_items');
+          requestOwnerUnlock('pos');
         }}
       />
       <ThermalPrintModal
@@ -3115,4 +3115,4 @@ export default function App() {
       />
     </div>
   );
-}
+
