@@ -107,6 +107,9 @@ export function buildUnifiedLedger(
   let cashMovementInTotal = 0;
   let cashMovementOutTotal = 0;
 
+  const purchaseDatesInRange = state.supplierPurchases.filter((p) => matchDate(p.createdAt));
+  const hasSupplierPurchaseRows = purchaseDatesInRange.length > 0;
+
   const financeByLinkedCashId = new Map<string, (typeof state.financeEntries)[number]>();
   for (const fe of state.financeEntries) {
     if (fe.linkedCashMovementId) {
@@ -152,28 +155,34 @@ export function buildUnifiedLedger(
       }
     }
 
-    const drawerNote = fe.includeInCashDrawer
-      ? fe.linkedCashMovementId
-        ? 'Masuk/potong laci kas (terhubung)'
-        : 'Masuk/potong laci kas'
-      : 'Non-kas';
+    // Hindari baris duplikat "Pembelian Supplier" di jurnal bila data supplierPurchases sudah ada.
+    const skipDuplicateSupplierRow =
+      hasSupplierPurchaseRows && !isIn && fe.category === 'Pembelian Supplier';
 
-    rows.push({
-      id: `fin:${fe.id}`,
-      source: cls.source,
-      sourceLabel: cls.sourceLabel,
-      refNo: fe.id,
-      title: fe.category,
-      subtitle: fe.note ? `${fe.note} · ${drawerNote}` : drawerNote,
-      direction: isIn ? 'in' : 'out',
-      amount: fe.amount,
-      channel: 'internal',
-      actor: fe.staffName || fe.actor || 'Owner',
-      status: 'completed',
-      createdAt: fe.createdAt,
-      rawId: fe.id,
-      isLinkedDrawer: Boolean(fe.linkedCashMovementId),
-    });
+    if (!skipDuplicateSupplierRow) {
+      const drawerNote = fe.includeInCashDrawer
+        ? fe.linkedCashMovementId
+          ? 'Masuk/potong laci kas (terhubung)'
+          : 'Masuk/potong laci kas'
+        : 'Non-kas';
+
+      rows.push({
+        id: `fin:${fe.id}`,
+        source: cls.source,
+        sourceLabel: cls.sourceLabel,
+        refNo: fe.id,
+        title: fe.category,
+        subtitle: fe.note ? `${fe.note} · ${drawerNote}` : drawerNote,
+        direction: isIn ? 'in' : 'out',
+        amount: fe.amount,
+        channel: 'internal',
+        actor: fe.staffName || fe.actor || 'Owner',
+        status: 'completed',
+        createdAt: fe.createdAt,
+        rawId: fe.id,
+        isLinkedDrawer: Boolean(fe.linkedCashMovementId),
+      });
+    }
   }
 
   for (const cm of state.cashMovements) {
@@ -208,8 +217,7 @@ export function buildUnifiedLedger(
     });
   }
 
-  const purchaseDatesInRange = state.supplierPurchases.filter((p) => matchDate(p.createdAt));
-  if (purchaseDatesInRange.length > 0) {
+  if (hasSupplierPurchaseRows) {
     for (const sp of purchaseDatesInRange) {
       supplierPurchaseTotal += sp.totalCost;
       rows.push({
@@ -279,7 +287,7 @@ export function buildUnifiedLedger(
     .reduce((s, fe) => s + fe.amount, 0);
   const adjustedFinanceExpense = Math.max(
     0,
-    financeExpenseTotal - (purchaseDatesInRange.length > 0 ? supplierFromFinanceInRange : 0)
+    financeExpenseTotal - (hasSupplierPurchaseRows ? supplierFromFinanceInRange : 0)
   );
 
   const totalIn = posCompletedTotal + financeIncomeTotal + cashMovementInTotal;
