@@ -9,7 +9,7 @@ import {
   formatRupiah,
   todayIsoDate,
 } from '../lib/format';
-import { daysAgoIsoDate, isDateInRange } from '../lib/image';
+import { isDateInRange } from '../lib/image';
 import { FinanceReportsViews } from './FinanceReportsViews';
 
 type ReportTab =
@@ -28,6 +28,7 @@ type ReportTab =
 
 type DatePreset = 'today' | 'weekly' | 'month' | 'custom';
 type SortOrder = 'desc' | 'asc';
+type VisitorGranularity = 'hourly' | 'daily' | 'weekly' | 'monthly';
 
 interface ReportsViewProps {
   state: AppState;
@@ -59,7 +60,7 @@ function toLocalIso(d: Date): string {
 function getWeekRangeIso(anchorIso: string): { from: string; to: string } {
   const base = new Date(`${anchorIso}T12:00:00`);
   if (Number.isNaN(base.getTime())) return { from: anchorIso, to: anchorIso };
-  const day = base.getDay(); // 0 = Minggu
+  const day = base.getDay();
   const diffToMonday = day === 0 ? -6 : 1 - day;
   const monday = new Date(base);
   monday.setDate(base.getDate() + diffToMonday);
@@ -95,6 +96,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [dateTo, setDateTo] = useState(initialMonth.to);
   const [activePreset, setActivePreset] = useState<DatePreset>('month');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
+  const [visitorGranularity, setVisitorGranularity] = useState<VisitorGranularity>('daily');
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   const isDirtyDate = draftFrom !== dateFrom || draftTo !== dateTo;
 
@@ -131,6 +134,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     setDateFrom(start);
     setDateTo(end);
     setActivePreset(preset);
+    if (preset === 'today') setVisitorGranularity('hourly');
   };
 
   const completedTx = useMemo(
@@ -207,17 +211,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     () => shiftVarianceRows.filter((sh) => sh.needsReview).length,
     [shiftVarianceRows]
   );
-
   const shiftOnlyVarianceRows = useMemo(
     () => shiftVarianceRows.filter((sh) => (sh.cashDiff || 0) !== 0),
     [shiftVarianceRows]
   );
-
   const totalShiftDiffNet = useMemo(
     () => shiftOnlyVarianceRows.reduce((sum, sh) => sum + (sh.cashDiff || 0), 0),
     [shiftOnlyVarianceRows]
   );
-
   const totalShiftDiffPlus = useMemo(
     () =>
       shiftOnlyVarianceRows.reduce(
@@ -226,7 +227,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       ),
     [shiftOnlyVarianceRows]
   );
-
   const totalShiftDiffMinus = useMemo(
     () =>
       shiftOnlyVarianceRows.reduce(
@@ -235,12 +235,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       ),
     [shiftOnlyVarianceRows]
   );
-
   const allPendingShiftReviewCount = useMemo(
     () => state.shifts.filter((sh) => sh.status === 'closed' && sh.needsReview).length,
     [state.shifts]
   );
-
   const opnameVarianceLogs = useMemo(
     () => filteredStockLogs.filter((l) => l.reason === 'opname'),
     [filteredStockLogs]
@@ -321,37 +319,114 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     [stockValuationRows]
   );
 
-  const dailySeries = useMemo(() => {
+  // Seri Pengunjung: Per Jam / Harian / Mingguan / Bulanan
+  const visitorSeries = useMemo(() => {
     const map = new Map<
       string,
-      { date: string; visitors: number; txCount: number; revenue: number }
+      { key: string; label: string; visitors: number; txCount: number; revenue: number }
     >();
-    const start = new Date(`${dateFrom}T00:00:00`);
-    const end = new Date(`${dateTo}T00:00:00`);
-    if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && start <= end) {
-      const cursor = new Date(start);
-      let safety = 0;
-      while (cursor <= end && safety < 62) {
-        const key = toLocalIso(cursor);
-        map.set(key, { date: key, visitors: 0, txCount: 0, revenue: 0 });
-        cursor.setDate(cursor.getDate() + 1);
-        safety += 1;
+
+    if (visitorGranularity === 'hourly') {
+      for (let h = 0; h < 24; h += 1) {
+        const hh = String(h).padStart(2, '0');
+        map.set(hh, { key: hh, label: `${hh}:00`, visitors: 0, txCount: 0, revenue: 0 });
       }
+      completedTx.forEach((tx) => {
+        const d = new Date(tx.createdAt);
+        if (Number.isNaN(d.getTime())) return;
+        const hh = String(d.getHours()).padStart(2, '0');
+        const prev = map.get(hh);
+        if (!prev) return;
+        prev.visitors += tx.visitorCount || 1;
+        prev.txCount += 1;
+        prev.revenue += tx.total;
+      });
+      return Array.from(map.values());
     }
+
+    if (visitorGranularity === 'daily') {
+      const start = new Date(`${dateFrom}T00:00:00`);
+      const end = new Date(`${dateTo}T00:00:00`);
+      if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && start <= end) {
+        const cursor = new Date(start);
+        let safety = 0;
+        while (cursor <= end && safety < 62) {
+          const key = toLocalIso(cursor);
+          map.set(key, {
+            key,
+            label: `${key.slice(8)}/${key.slice(5, 7)}`,
+            visitors: 0,
+            txCount: 0,
+            revenue: 0,
+          });
+          cursor.setDate(cursor.getDate() + 1);
+          safety += 1;
+        }
+      }
+      completedTx.forEach((tx) => {
+        const key = (tx.createdAt || '').slice(0, 10);
+        if (!key) return;
+        const prev = map.get(key) || {
+          key,
+          label: `${key.slice(8)}/${key.slice(5, 7)}`,
+          visitors: 0,
+          txCount: 0,
+          revenue: 0,
+        };
+        prev.visitors += tx.visitorCount || 1;
+        prev.txCount += 1;
+        prev.revenue += tx.total;
+        map.set(key, prev);
+      });
+      return Array.from(map.values()).sort((a, b) => a.key.localeCompare(b.key));
+    }
+
+    if (visitorGranularity === 'weekly') {
+      completedTx.forEach((tx) => {
+        const dayKey = (tx.createdAt || '').slice(0, 10);
+        if (!dayKey) return;
+        const wk = getWeekRangeIso(dayKey);
+        const key = wk.from;
+        const prev = map.get(key) || {
+          key,
+          label: `${wk.from.slice(8)}/${wk.from.slice(5, 7)}`,
+          visitors: 0,
+          txCount: 0,
+          revenue: 0,
+        };
+        prev.visitors += tx.visitorCount || 1;
+        prev.txCount += 1;
+        prev.revenue += tx.total;
+        map.set(key, prev);
+      });
+      return Array.from(map.values()).sort((a, b) => a.key.localeCompare(b.key));
+    }
+
+    // monthly
     completedTx.forEach((tx) => {
-      const key = tx.createdAt.slice(0, 10);
-      const prev = map.get(key) || { date: key, visitors: 0, txCount: 0, revenue: 0 };
+      const key = (tx.createdAt || '').slice(0, 7);
+      if (!key) return;
+      const prev = map.get(key) || {
+        key,
+        label: key,
+        visitors: 0,
+        txCount: 0,
+        revenue: 0,
+      };
       prev.visitors += tx.visitorCount || 1;
       prev.txCount += 1;
       prev.revenue += tx.total;
       map.set(key, prev);
     });
-    return Array.from(map.values()).sort((a, b) =>
-      sortOrder === 'asc' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)
-    );
-  }, [completedTx, dateFrom, dateTo, sortOrder]);
+    return Array.from(map.values()).sort((a, b) => a.key.localeCompare(b.key));
+  }, [completedTx, dateFrom, dateTo, visitorGranularity]);
 
-  const maxVisitors = Math.max(1, ...dailySeries.map((d) => d.visitors));
+  const maxVisitors = Math.max(1, ...visitorSeries.map((d) => d.visitors));
+  const peakPoint = useMemo(() => {
+    if (visitorSeries.length === 0) return null;
+    const sorted = [...visitorSeries].sort((a, b) => b.visitors - a.visitors);
+    return sorted[0].visitors > 0 ? sorted[0] : null;
+  }, [visitorSeries]);
 
   const itemStats = useMemo(() => {
     const map = new Map<
@@ -472,9 +547,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     }
     if (tab === 'visitors') {
       exportRowsToCsv(
-        `grafik_pengunjung_${suffix}.csv`,
-        ['Tanggal', 'Jumlah Pengunjung', 'Jumlah Transaksi', 'Omzet (Rp)'],
-        dailySeries.map((d) => [d.date, d.visitors, d.txCount, d.revenue])
+        `grafik_pengunjung_${visitorGranularity}_${suffix}.csv`,
+        ['Periode', 'Jumlah Pengunjung', 'Jumlah Transaksi', 'Omzet (Rp)'],
+        visitorSeries.map((d) => [d.label, d.visitors, d.txCount, d.revenue])
       );
       return;
     }
@@ -634,13 +709,33 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     );
   };
 
-  const FinanceLedger = FinanceReportsViews as React.ComponentType<{
-    mode: 'reports';
-    state: AppState;
-    dateFrom?: string;
-    dateTo?: string;
-    sortOrder?: SortOrder;
-  }>;
+  // Hitung koordinat SVG Line Chart untuk tab Grafik Pengunjung
+  const chartW = 760;
+  const chartH = 220;
+  const padL = 36;
+  const padR = 16;
+  const padT = 18;
+  const padB = 34;
+  const plotW = chartW - padL - padR;
+  const plotH = chartH - padT - padB;
+  const chartPoints = visitorSeries.map((d, idx) => {
+    const x =
+      visitorSeries.length <= 1
+        ? padL + plotW / 2
+        : padL + (idx / (visitorSeries.length - 1)) * plotW;
+    const y = padT + plotH - (d.visitors / maxVisitors) * plotH;
+    return { ...d, x, y };
+  });
+  const linePath = chartPoints
+    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(' ');
+  const areaPath =
+    chartPoints.length > 0
+      ? `${linePath} L ${chartPoints[chartPoints.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(
+          1
+        )} L ${chartPoints[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`
+      : '';
+  const activePoint = hoveredIdx !== null ? chartPoints[hoveredIdx] : peakPoint ? chartPoints.find((p) => p.key === peakPoint.key) : null;
 
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-6xl mx-auto pb-16">
@@ -699,7 +794,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         })}
       </div>
 
-      {/* Bar Filter Tanggal + Preset Harian/Mingguan/Bulanan + Sort Tanggal (berlaku di semua tab) */}
+      {/* Bar Filter Tanggal + Preset Harian/Mingguan/Bulanan + Sort Tanggal */}
       <div className="bg-white rounded-2xl border border-[#E4E6E2] p-3 flex flex-wrap items-center gap-2 text-[12px]">
         <div className="flex items-center gap-1.5">
           <span className="font-semibold text-[#565E59]">Dari</span>
@@ -781,7 +876,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       </div>
 
       {tab === 'global_ledger' && (
-        <FinanceLedger
+        <FinanceReportsViews
           mode="reports"
           state={state}
           dateFrom={dateFrom}
@@ -867,55 +962,161 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </div>
             </div>
             <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
-              <div className="text-[12px] text-[#565E59]">Rata-rata / Hari</div>
+              <div className="text-[12px] text-[#565E59]">
+                Rata-rata /{' '}
+                {visitorGranularity === 'hourly'
+                  ? 'Jam'
+                  : visitorGranularity === 'daily'
+                    ? 'Hari'
+                    : visitorGranularity === 'weekly'
+                      ? 'Minggu'
+                      : 'Bulan'}
+              </div>
               <div className="text-[20px] font-bold tabular-nums mt-1">
-                {dailySeries.length > 0 ? (totalVisitors / dailySeries.length).toFixed(1) : '0'} orang
+                {visitorSeries.length > 0
+                  ? (totalVisitors / visitorSeries.length).toFixed(1)
+                  : '0'}{' '}
+                orang
               </div>
             </div>
             <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4 col-span-2 sm:col-span-1">
-              <div className="text-[12px] text-[#565E59]">Hari Teramai</div>
+              <div className="text-[12px] text-[#565E59]">Waktu Teramai</div>
               <div className="text-[16px] font-bold tabular-nums mt-1">
-                {(() => {
-                  const peak = [...dailySeries].sort((a, b) => b.visitors - a.visitors)[0];
-                  return peak && peak.visitors > 0
-                    ? `${peak.date.slice(5)} (${peak.visitors} org)`
-                    : '-';
-                })()}
+                {peakPoint ? `${peakPoint.label} (${peakPoint.visitors} org)` : '-'}
               </div>
             </div>
           </div>
-          <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5">
-            <h3 className="font-bold text-[15px] mb-4">
-              Grafik Pengunjung ({sortOrder === 'desc' ? 'Terbaru → Terlama' : 'Terlama → Terbaru'})
-            </h3>
-            <div className="overflow-x-auto pb-2">
-              <div className="flex items-end gap-2 min-w-[360px] h-56 border-b border-[#E4E6E2] pb-2">
-                {dailySeries.map((d) => {
-                  const heightPct = Math.round((d.visitors / maxVisitors) * 100);
-                  return (
-                    <div
-                      key={d.date}
-                      className="flex-1 min-w-[30px] flex flex-col items-center justify-end h-full gap-1"
-                    >
-                      <span className="text-[11px] font-bold tabular-nums text-[#141715]">
-                        {d.visitors > 0 ? d.visitors : ''}
-                      </span>
-                      <div
-                        className="w-full max-w-[38px] rounded-t-lg bg-accent transition-all"
-                        style={{
-                          height: `${d.visitors > 0 ? Math.max(8, heightPct) : 2}%`,
-                          opacity: d.visitors > 0 ? 1 : 0.15,
-                        }}
-                        title={`${d.date}: ${d.visitors} pengunjung · ${formatRupiah(d.revenue)}`}
-                      />
-                      <span className="text-[10px] text-[#565E59] tabular-nums">
-                        {d.date.slice(8)}/{d.date.slice(5, 7)}
-                      </span>
-                    </div>
-                  );
-                })}
+
+          <div className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-[15px] text-[#141715]">
+                  Grafik Garis Pengunjung
+                </h3>
+                {activePoint && (
+                  <p className="text-[12px] text-[#565E59] tabular-nums">
+                    Titik aktif: <strong className="text-[#141715]">{activePoint.label}</strong> ·{' '}
+                    {activePoint.visitors} pengunjung · {activePoint.txCount} nota ·{' '}
+                    {formatRupiah(activePoint.revenue)}
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5 text-[12px]">
+                {(
+                  [
+                    ['hourly', 'Per Jam'],
+                    ['daily', 'Harian'],
+                    ['weekly', 'Mingguan'],
+                    ['monthly', 'Bulanan'],
+                  ] as const
+                ).map(([g, label]) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => {
+                      setVisitorGranularity(g);
+                      setHoveredIdx(null);
+                    }}
+                    className={`px-3 h-8 rounded-lg border font-semibold cursor-pointer ${
+                      visitorGranularity === g
+                        ? 'bg-accent text-white border-accent'
+                        : 'bg-[#F6F7F5] text-[#141715] border-[#E4E6E2]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             </div>
+
+            {chartPoints.length === 0 ? (
+              <div className="py-10 text-center text-[13px] text-[#565E59]">
+                Belum ada data pengunjung pada rentang tanggal ini.
+              </div>
+            ) : (
+              <div className="overflow-x-auto pb-1">
+                <svg
+                  viewBox={`0 0 ${chartW} ${chartH}`}
+                  className="w-full min-w-[520px] h-auto select-none"
+                  role="img"
+                  aria-label="Grafik garis pengunjung"
+                >
+                  {/* Garis grid horizontal */}
+                  {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
+                    const y = padT + plotH - frac * plotH;
+                    const val = Math.round(maxVisitors * frac);
+                    return (
+                      <g key={frac}>
+                        <line
+                          x1={padL}
+                          y1={y}
+                          x2={chartW - padR}
+                          y2={y}
+                          stroke="#E4E6E2"
+                          strokeDasharray={frac === 0 ? undefined : '4 4'}
+                        />
+                        <text
+                          x={padL - 8}
+                          y={y + 4}
+                          textAnchor="end"
+                          fontSize="10"
+                          fill="#565E59"
+                        >
+                          {val}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {/* Area tipis di bawah garis */}
+                  <path d={areaPath} fill="#1B4332" fillOpacity="0.1" />
+                  {/* Garis utama */}
+                  <path
+                    d={linePath}
+                    fill="none"
+                    stroke="#1B4332"
+                    strokeWidth="2.5"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
+
+                  {/* Titik & label sumbu X */}
+                  {chartPoints.map((p, idx) => {
+                    const step = Math.max(1, Math.ceil(chartPoints.length / 12));
+                    const showLabel = idx % step === 0 || idx === chartPoints.length - 1;
+                    const isActive = hoveredIdx === idx;
+                    return (
+                      <g
+                        key={p.key}
+                        onMouseEnter={() => setHoveredIdx(idx)}
+                        onClick={() => setHoveredIdx(idx)}
+                        className="cursor-pointer"
+                      >
+                        <circle
+                          cx={p.x}
+                          cy={p.y}
+                          r={isActive ? 5.5 : 3.5}
+                          fill={isActive ? '#1B4332' : '#FFFFFF'}
+                          stroke="#1B4332"
+                          strokeWidth="2"
+                        />
+                        {showLabel && (
+                          <text
+                            x={p.x}
+                            y={chartH - 10}
+                            textAnchor="middle"
+                            fontSize="10"
+                            fill="#565E59"
+                          >
+                            {p.label}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            )}
           </div>
         </div>
       )}
