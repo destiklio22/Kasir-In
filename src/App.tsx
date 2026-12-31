@@ -111,6 +111,28 @@ function saveDeletedIds(ids: Set<string>) {
   }
 }
 
+function makeUniqueId(prefix: string, seq?: number): string {
+  const rand = Math.random().toString(36).slice(2, 7);
+  return `${prefix}_${Date.now()}${seq !== undefined ? `_${seq}` : ''}_${rand}`;
+}
+
+function normalizeSku(
+  raw: string,
+  fallbackPrefix: string,
+  usedSkus: Set<string>,
+  seq: number
+): string {
+  const base = raw.trim().toUpperCase().replace(/\s+/g, '-');
+  let candidate = base || `${fallbackPrefix}-${String(seq).padStart(3, '0')}`;
+  let idx = 2;
+  while (usedSkus.has(candidate)) {
+    candidate = `${base || `${fallbackPrefix}-${String(seq).padStart(3, '0')}`}-${idx}`;
+    idx += 1;
+  }
+  usedSkus.add(candidate);
+  return candidate;
+}
+
 function makeCartKey(itemId: string, modifiers: ItemModifiers): string {
   return [
     itemId,
@@ -1531,9 +1553,10 @@ export default function App() {
       avg_cost_per_unit: number;
     }) => {
       const nowIso = new Date().toISOString();
+      const usedSkus = new Set(stateRef.current.ingredients.map((i) => i.sku.toUpperCase()));
       const newIng = {
-        id: `ing_${Date.now()}`,
-        sku: `BHN-${String(stateRef.current.ingredients.length + 1).padStart(2, '0')}`,
+        id: makeUniqueId('ing'),
+        sku: normalizeSku('', 'BHN', usedSkus, stateRef.current.ingredients.length + 1),
         ...p,
         updatedAt: nowIso,
       };
@@ -1543,6 +1566,97 @@ export default function App() {
         auditLogs: appendAudit(prev, 'create_item', 'Owner', `Tambah bahan baku "${p.name}".`),
       }));
       syncMutation('ingredients', 'create', newIng.id, newIng, 'owner');
+    },
+
+    onImportCsvRows: (
+      kind: 'items' | 'ingredients',
+      rows: Record<string, string>[]
+    ) => {
+      const nowIso = new Date().toISOString();
+      const current = stateRef.current;
+
+      if (kind === 'ingredients') {
+        const usedSkus = new Set(current.ingredients.map((i) => i.sku.toUpperCase()));
+        const created = rows
+          .map((r, idx) => {
+            const name = (r.name || r.nama || '').trim();
+            if (!name) return null;
+            return {
+              id: makeUniqueId('ing', idx),
+              sku: normalizeSku(
+                r.sku || '',
+                'BHN',
+                usedSkus,
+                current.ingredients.length + idx + 1
+              ),
+              name,
+              unit: (r.unit || r.satuan || 'g').trim(),
+              stock: Math.max(0, Number(r.stock || r.stok || 0) || 0),
+              min_stock: Math.max(0, Number(r.min_stock || r.min || 0) || 0),
+              avg_cost_per_unit: Math.max(0, Number(r.avg_cost_per_unit || r.hpp || 0) || 0),
+              updatedAt: nowIso,
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null);
+
+        if (!created.length) {
+          return { imported: 0, updated: 0, skipped: rows.length, message: 'Tidak ada baris valid.' };
+        }
+        setState((prev) => ({
+          ...prev,
+          ingredients: [...prev.ingredients, ...created],
+          auditLogs: appendAudit(
+            prev,
+            'create_item',
+            'Owner',
+            `Impor CSV ${created.length} bahan baku.`
+          ),
+        }));
+        created.forEach((ing) => syncMutation('ingredients', 'create', ing.id, ing, 'owner'));
+        return { imported: created.length, updated: 0, skipped: rows.length - created.length };
+      }
+
+      const usedSkus = new Set(current.items.map((i) => i.sku.toUpperCase()));
+      const createdItems: MenuItem[] = rows
+        .map((r, idx) => {
+          const name = (r.name || r.nama || '').trim();
+          if (!name) return null;
+          return {
+            id: makeUniqueId('item', idx),
+            sku: normalizeSku(r.sku || '', 'BRG', usedSkus, current.items.length + idx + 1),
+            barcode: (r.barcode || '').trim(),
+            name,
+            category: (r.category || r.kategori || current.categories[0]?.slug || 'air').trim(),
+            stock_type: 'finished' as const,
+            station: (r.station === 'kitchen' ? 'kitchen' : 'bar') as 'kitchen' | 'bar',
+            sell_price: Math.max(0, Number(r.sell_price || r.harga || 0) || 0),
+            channel_pricing: defaultChannelPricing(20),
+            stock: Math.max(0, Number(r.stock || r.stok || 0) || 0),
+            min_stock: Math.max(0, Number(r.min_stock || r.min || 0) || 0),
+            avg_cost_per_unit: Math.max(0, Number(r.avg_cost_per_unit || r.hpp || 0) || 0),
+            recipe: [],
+            batch_stock: 0,
+            unit: (r.unit || r.satuan || 'pcs').trim(),
+            updatedAt: nowIso,
+          };
+        })
+        .filter((x): x is MenuItem => x !== null);
+
+      if (!createdItems.length) {
+        return { imported: 0, updated: 0, skipped: rows.length, message: 'Tidak ada baris valid.' };
+      }
+      setState((prev) => ({
+        ...prev,
+        items: [...createdItems, ...prev.items],
+        auditLogs: appendAudit(
+          prev,
+          'create_item',
+          'Owner',
+          `Impor CSV ${createdItems.length} barang jadi.`
+        ),
+      }));
+      createdItems.forEach((it) => syncMutation('items', 'create', it.id, it, 'owner'));
+      return { imported: createdItems.length, updated: 0, skipped: rows.length - createdItems.length };
     },
 
     onAdjustIngredient: (payload: AdjustIngredientPayload) => {
@@ -1680,7 +1794,7 @@ export default function App() {
       imageUrl?: string;
     }) => {
       const nowIso = new Date().toISOString();
-      const docId = p.id || `item_${Date.now()}`;
+      const docId = p.id || makeUniqueId('item');
       const isUpdate = Boolean(p.id);
       const existing = p.id ? stateRef.current.items.find((it) => it.id === p.id) : undefined;
       const record: MenuItem = existing
@@ -1828,7 +1942,7 @@ export default function App() {
       imageUrl?: string;
     }) => {
       const nowIso = new Date().toISOString();
-      const docId = p.id || `item_${Date.now()}`;
+      const docId = p.id || makeUniqueId('item');
       const isUpdate = Boolean(p.id);
       const existing = p.id ? stateRef.current.items.find((it) => it.id === p.id) : undefined;
       const record: MenuItem = existing
@@ -1955,7 +2069,7 @@ export default function App() {
       imageUrl?: string;
     }) => {
       const nowIso = new Date().toISOString();
-      const docId = p.id || `item_bnd_${Date.now()}`;
+      const docId = p.id || makeUniqueId('item_bnd');
       const isUpdate = Boolean(p.id);
       const current = stateRef.current;
       const normalTotal = p.bundle_items.reduce((sum, b) => {
@@ -3002,4 +3116,3 @@ export default function App() {
     </div>
   );
 }
-
