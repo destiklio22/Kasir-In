@@ -283,6 +283,105 @@ const CsvImportToolbar: React.FC<{
   );
 };
 
+const RecipeIngredientSearchBox: React.FC<{
+  ingredients: Ingredient[];
+  selectedId: string;
+  onSelect: (ingredientId: string) => void;
+}> = ({ ingredients, selectedId, onSelect }) => {
+  const selected = useMemo(
+    () => ingredients.find((i) => i.id === selectedId) || null,
+    [ingredients, selectedId]
+  );
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = q
+      ? ingredients.filter(
+          (i) =>
+            i.name.toLowerCase().includes(q) ||
+            (i.sku || '').toLowerCase().includes(q) ||
+            i.unit.toLowerCase().includes(q)
+        )
+      : ingredients;
+    return list.slice(0, 10);
+  }, [ingredients, query]);
+
+  return (
+    <div className="relative flex-1 min-w-0">
+      <div className="relative flex items-center">
+        <Search className="w-3.5 h-3.5 text-[#565E59] absolute left-2.5 pointer-events-none" />
+        <input
+          type="text"
+          value={open ? query : selected ? `${selected.name} (${selected.unit})` : ''}
+          onFocus={() => {
+            setQuery('');
+            setOpen(true);
+          }}
+          onBlur={() => {
+            window.setTimeout(() => setOpen(false), 160);
+          }}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOpen(true);
+          }}
+          placeholder="Cari bahan / SKU / satuan..."
+          className="w-full h-10 pl-8 pr-8 rounded-xl border border-[#D4D8D1] bg-white text-[12px] text-[#141715] focus:outline-none focus:ring-2 focus:ring-[#1B4332]"
+        />
+        {(selected || query) && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setQuery('');
+              setOpen(true);
+            }}
+            aria-label="Cari ulang bahan"
+            className="absolute right-2 p-1 text-[#565E59] hover:text-[#141715] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="absolute z-40 mt-1 w-full rounded-xl border border-[#E4E6E2] bg-white shadow-lg max-h-56 overflow-y-auto divide-y divide-[#F0F1EE]">
+          {matches.length === 0 ? (
+            <div className="px-3 py-2.5 text-[12px] text-[#565E59]">Bahan tidak ditemukan.</div>
+          ) : (
+            matches.map((ig) => (
+              <button
+                key={ig.id}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onSelect(ig.id);
+                  setQuery('');
+                  setOpen(false);
+                }}
+                className={`w-full px-3 py-2 text-left hover:bg-[#F6F7F5] flex items-center justify-between gap-2 cursor-pointer ${
+                  ig.id === selectedId ? 'bg-[#F0FDF4]' : ''
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-[12px] font-semibold text-[#141715] truncate">{ig.name}</div>
+                  <div className="text-[10px] text-[#565E59] tabular-nums">
+                    {ig.sku ? `${ig.sku} · ` : ''}
+                    {ig.unit} · Stok {ig.stock}
+                  </div>
+                </div>
+                <span className="text-[10px] font-semibold text-[#1B4332] tabular-nums shrink-0">
+                  {formatRupiah(ig.avg_cost_per_unit)}/{ig.unit}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, handlers }) => {
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState('');
@@ -512,7 +611,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     [state.items]
   );
 
-  // Deduplicated ingredients for modal & restock selectors
   const uniqueIngredients = useMemo(() => {
     const seen = new Set<string>();
     return state.ingredients.filter((ig) => {
@@ -723,187 +821,123 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
 
       {route === 'mgmt_items' && (
         <>
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 className="text-[20px] font-bold text-[#141715]">Barang & Jasa</h1>
-              <p className="text-[13px] text-[#565E59]">
-                Semua item diurutkan dengan stok kritis/merah di paling atas. Klik Harga untuk editor 4 channel.
+              <h2 className="text-[20px] font-bold">Barang &amp; Jasa</h2>
+              <p className="text-[12px] text-[#565E59]">
+                Daftar menu, barang jadi, dan harga 4 channel (Offline, GrabFood, GoFood, ShopeeFood).
               </p>
             </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <CsvImportToolbar
-                kind="items"
-                onImportFile={(file) => void handleImportCsvFile('items', file)}
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              <CsvImportToolbar kind="items" onImportFile={(f) => handleImportCsvFile('items', f)} />
               <button
                 type="button"
                 onClick={() => openFinishedModal()}
-                className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-[13px] font-semibold flex items-center gap-1.5 hover:bg-[#143326]"
+                className="min-h-[40px] px-4 rounded-xl bg-[#1B4332] text-white text-[13px] font-bold flex items-center gap-1.5"
               >
                 <Plus className="w-4 h-4" />
-                <span>Barang Jadi</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openRecipeModal()}
-                className="min-h-[40px] px-3.5 rounded-xl border border-[#1B4332] text-[#1B4332] bg-white text-[13px] font-semibold flex items-center gap-1.5 hover:bg-[#F0FDF4]"
-              >
-                <FlaskConical className="w-4 h-4" />
-                <span>Menu Racikan</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openBundleModal()}
-                className="min-h-[40px] px-3.5 rounded-xl border border-[#D4D8D1] text-[#141715] bg-white text-[13px] font-semibold flex items-center gap-1.5 hover:bg-[#F6F7F5]"
-              >
-                <Layers className="w-4 h-4" />
-                <span>Bundling</span>
+                <span>Tambah Barang</span>
               </button>
             </div>
           </div>
-          {renderSearchBar('Cari nama barang, SKU, atau kategori...')}
+          {renderSearchBar('Cari nama, SKU, atau kategori...')}
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[780px]">
+              <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
-                  <tr className="border-b border-[#E4E6E2] bg-[#FAFBFA] text-[11px] font-bold uppercase tracking-wider text-[#565E59]">
-                    <th className="py-3 px-4">Item / Tipe</th>
-                    <th className="py-3 px-3">Stok</th>
+                  <tr className="border-b border-[#E4E6E2] bg-[#F6F7F5] text-[11px] uppercase tracking-wider text-[#565E59]">
+                    <th className="py-3 px-4">Item</th>
+                    <th className="py-3 px-3">Tipe</th>
                     <th className="py-3 px-3 text-right">HPP</th>
-                    <th className="py-3 px-3 text-right">Harga Offline</th>
-                    <th className="py-3 px-3">Channel Online</th>
+                    <th className="py-3 px-3 text-right">Offline</th>
+                    <th className="py-3 px-3 text-center">Grab/Go/Shopee</th>
+                    <th className="py-3 px-3 text-center">Stok</th>
                     <th className="py-3 px-4 text-right">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E4E6E2]/80 text-[13px]">
+                <tbody className="divide-y divide-[#E4E6E2]">
                   {sortedAllItems.map((item) => {
-                    const rowMeta = classifyAnyMenuItem(item, state.items, state.ingredients);
                     const hpp = calculateItemHpp(item, state.items, state.ingredients);
-                    const avail = calculateAvailablePortions(item, state.ingredients, state.items);
-                    const recPrice = calculateRecommendedPrice(hpp, state.settings.targetMarginPct);
-                    const typeLabel =
-                      item.stock_type === 'finished'
-                        ? 'Barang Jadi'
-                        : item.stock_type === 'recipe'
-                          ? 'Racikan'
-                          : 'Bundling';
-                    const marginPct =
-                      item.sell_price > 0 ? ((item.sell_price - hpp) / item.sell_price) * 100 : 0;
+                    const portions = calculateAvailablePortions(item, state.items, state.ingredients);
+                    const cls = classifyAnyMenuItem(item, state.items, state.ingredients);
                     return (
-                      <tr key={item.id} className={`${rowMeta.rowClass} transition-colors`}>
+                      <tr key={item.id} className={`hover:bg-[#F6F7F5]/60 ${getStockRowStyle(cls)}`}>
                         <td className="py-3 px-4">
-                          <div className="flex items-center gap-3">
-                            <MenuThumbnail
-                              name={item.name}
-                              category={item.category}
-                              stockType={item.stock_type}
-                              imageUrl={item.imageUrl}
-                              size="sm"
-                            />
-                            <div className="min-w-0">
-                              <div className="font-bold text-[#141715] truncate">{item.name}</div>
-                              <div className="text-[11px] text-[#565E59] flex items-center gap-2 mt-0.5 flex-wrap">
-                                <span className="font-semibold text-[#141715]">{typeLabel}</span>
-                                <span>·</span>
-                                <span>{item.category}</span>
-                                <span>·</span>
-                                <span>{item.station === 'bar' ? 'Bar' : 'Dapur'}</span>
-                                <span className={`font-bold ${rowMeta.textClass}`}>· {rowMeta.label}</span>
+                          <div className="flex items-center gap-2.5">
+                            <MenuThumbnail item={item} size="sm" />
+                            <div>
+                              <div className="font-semibold text-[#141715]">{item.name}</div>
+                              <div className="text-[11px] text-[#565E59]">
+                                {item.sku} · {item.category} · {item.station}
                               </div>
                             </div>
                           </div>
                         </td>
-                        <td className="py-3 px-3 tabular-nums">
-                          <div className={`font-bold ${rowMeta.textClass}`}>
-                            {avail} {item.unit}
-                          </div>
-                          {item.stock_type === 'finished' && (
-                            <div className="text-[11px] text-[#565E59]">Min {item.min_stock}</div>
-                          )}
-                          {item.stock_type === 'recipe' && item.batch_stock > 0 && (
-                            <div className="text-[11px] text-[#565E59]">
-                              Batch {item.batch_stock} · Bahan{' '}
-                              {calculateRawPortions(item, state.ingredients)}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums text-[#141715] font-medium">
-                          {formatRupiah(hpp)}
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums">
-                          <div className="font-bold text-[#141715]">{formatRupiah(item.sell_price)}</div>
-                          <div className="text-[11px] text-[#565E59]">
-                            Margin {marginPct.toFixed(0)}% · Rek {formatRupiah(recPrice)}
-                          </div>
-                          <div className="text-[10px] text-[#7A827D]">
-                            Pajak: {taxModeLabel(resolveItemTaxMode(item, state.settings))}
-                          </div>
-                        </td>
                         <td className="py-3 px-3">
-                          <div className="flex flex-wrap gap-1 text-[11px] tabular-nums">
-                            <span className="px-1.5 py-0.5 rounded bg-white/80 border border-[#D4D8D1] text-[#141715] font-medium">
-                              Grab {channelBadgeText(item, 'grabfood')}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded bg-white/80 border border-[#D4D8D1] text-[#141715] font-medium">
-                              Go {channelBadgeText(item, 'gofood')}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded bg-white/80 border border-[#D4D8D1] text-[#141715] font-medium">
-                              Spf {channelBadgeText(item, 'shopeefood')}
-                            </span>
-                          </div>
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#F6F7F5] border border-[#E4E6E2]">
+                            {item.stock_type}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-right tabular-nums text-[#565E59]">{formatRupiah(hpp)}</td>
+                        <td className="py-3 px-3 text-right tabular-nums font-bold">{formatRupiah(item.sell_price)}</td>
+                        <td className="py-3 px-3 text-center text-[11px] text-[#565E59] tabular-nums">
+                          {channelBadgeText(item, 'grabfood')} / {channelBadgeText(item, 'gofood')} /{' '}
+                          {channelBadgeText(item, 'shopeefood')}
+                        </td>
+                        <td className="py-3 px-3 text-center tabular-nums font-semibold">
+                          {portions} {item.unit}
                         </td>
                         <td className="py-3 px-4 text-right">
-                          <div className="inline-flex items-center gap-1.5 flex-wrap justify-end">
+                          <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
                               onClick={() => handlers.onOpenPriceEditor(item.id)}
-                              className="min-h-[34px] px-2.5 rounded-lg bg-[#1B4332] text-white text-[12px] font-semibold hover:bg-[#143326]"
+                              className="px-2.5 py-1.5 rounded-lg border border-[#D4D8D1] text-[11px] font-semibold hover:bg-[#F6F7F5]"
                             >
-                              Harga
+                              Harga 4 Ch
                             </button>
                             {item.stock_type === 'finished' && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRestockTarget({
-                                    type: 'finished',
-                                    id: item.id,
-                                    name: item.name,
-                                    unit: item.unit,
-                                    oldQty: item.stock,
-                                    oldAvgCost: item.avg_cost_per_unit,
-                                    oldUnitCost: item.latest_cost_per_unit ?? item.avg_cost_per_unit,
-                                  });
-                                  setRestockQty('');
-                                  setRestockUnit(item.unit);
-                                  setRestockConv('1');
-                                  setRestockUnitPrice('');
-                                  setRestockCostMethod(state.settings.costMethod);
-                                  setRestockNote('');
-                                }}
-                                className="min-h-[34px] px-2.5 rounded-lg bg-white border border-[#D4D8D1] text-[#141715] text-[12px] font-semibold hover:bg-[#F6F7F5]"
-                              >
-                                Restok
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRestockTarget({
+                                      type: 'finished',
+                                      id: item.id,
+                                      name: item.name,
+                                      unit: item.unit,
+                                      oldQty: item.stock,
+                                      oldAvgCost: item.avg_cost_per_unit,
+                                      oldUnitCost: item.last_unit_cost || item.avg_cost_per_unit,
+                                    });
+                                    setRestockQty('');
+                                    setRestockUnit(item.unit);
+                                    setRestockConv('1');
+                                    setRestockUnitPrice('');
+                                    setRestockCostMethod(state.settings.costMethod);
+                                    setRestockNote('');
+                                  }}
+                                  className="p-1.5 rounded-lg border border-[#D4D8D1] text-[#1B4332] hover:bg-[#F0FDF4]"
+                                  title="Restok"
+                                >
+                                  <PackagePlus className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openFinishedModal(item)}
+                                  className="p-1.5 rounded-lg border border-[#D4D8D1] hover:bg-[#F6F7F5]"
+                                  title="Edit"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (item.stock_type === 'finished') openFinishedModal(item);
-                                else if (item.stock_type === 'recipe') openRecipeModal(item);
-                                else openBundleModal(item);
-                              }}
-                              className="w-8 h-8 rounded-lg bg-white border border-[#D4D8D1] text-[#141715] flex items-center justify-center hover:bg-[#F6F7F5]"
-                              title="Edit"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
                             <button
                               type="button"
                               onClick={() =>
                                 setConfirmDelete({ kind: 'item', id: item.id, label: item.name })
                               }
-                              className="w-8 h-8 rounded-lg bg-white border border-[#FECACA] text-[#991B1B] flex items-center justify-center hover:bg-[#FEF2F2]"
+                              className="p-1.5 rounded-lg border border-[#FCA5A5] text-[#991B1B] hover:bg-[#FEF2F2]"
                               title="Hapus"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -913,13 +947,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                       </tr>
                     );
                   })}
-                  {sortedAllItems.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-[#565E59]">
-                        Tidak ada barang yang sesuai pencarian.
-                      </td>
-                    </tr>
-                  )}
                 </tbody>
               </table>
             </div>
@@ -927,19 +954,92 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
         </>
       )}
 
+      {route === 'mgmt_categories' && (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[20px] font-bold">Kategori Menu</h2>
+              <p className="text-[12px] text-[#565E59]">Kelompok kategori untuk POS dan katalog.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingCat(null);
+                setCatName('');
+                setCatSlug('');
+                setCatModalOpen(true);
+              }}
+              className="min-h-[40px] px-4 rounded-xl bg-[#1B4332] text-white text-[13px] font-bold flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Kategori</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {state.categories.map((cat) => {
+              const count = state.items.filter((i) => i.category === cat.slug).length;
+              return (
+                <div
+                  key={cat.id}
+                  className="bg-white rounded-2xl border border-[#E4E6E2] p-4 flex items-center justify-between"
+                >
+                  <div>
+                    <div className="font-bold text-[15px]">{cat.name}</div>
+                    <div className="text-[12px] text-[#565E59]">
+                      slug: {cat.slug} · {count} item
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingCat(cat);
+                        setCatName(cat.name);
+                        setCatSlug(cat.slug);
+                        setCatModalOpen(true);
+                      }}
+                      className="p-2 rounded-lg border border-[#D4D8D1]"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDelete({
+                          kind: 'category',
+                          id: cat.id,
+                          label: cat.name,
+                          warning:
+                            count > 0
+                              ? `${count} item masih memakai kategori ini. Item akan dipindahkan ke kategori lain.`
+                              : undefined,
+                        })
+                      }
+                      className="p-2 rounded-lg border border-[#FCA5A5] text-[#991B1B]"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+
       {route === 'mgmt_stock' && (
         <>
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 className="text-[20px] font-bold text-[#141715]">Stok Bahan Baku</h1>
-              <p className="text-[13px] text-[#565E59]">
-                Merah kritis/habis di atas, kuning menipis di tengah, hijau aman di bawah. Edit koreksi mendukung tambah (+), kurangi (-), dan set stok.
+              <h2 className="text-[20px] font-bold">Stok Bahan Baku</h2>
+              <p className="text-[12px] text-[#565E59]">
+                Pantau stok kritis, koreksi stok (+/-), restok satuan besar, dan batas minimum.
               </p>
             </div>
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex flex-wrap items-center gap-2">
               <CsvImportToolbar
                 kind="ingredients"
-                onImportFile={(file) => void handleImportCsvFile('ingredients', file)}
+                onImportFile={(f) => handleImportCsvFile('ingredients', f)}
               />
               <button
                 type="button"
@@ -951,72 +1051,64 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   setIngCost('');
                   setIngModalOpen(true);
                 }}
-                className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-[13px] font-semibold flex items-center gap-1.5"
+                className="min-h-[40px] px-4 rounded-xl bg-[#1B4332] text-white text-[13px] font-bold flex items-center gap-1.5"
               >
-                <PackagePlus className="w-4 h-4" />
+                <Plus className="w-4 h-4" />
                 <span>Tambah Bahan</span>
               </button>
             </div>
           </div>
-          {renderSearchBar('Cari nama atau SKU bahan baku...')}
+          {renderSearchBar('Cari bahan baku...')}
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[700px]">
+              <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
-                  <tr className="border-b border-[#E4E6E2] bg-[#FAFBFA] text-[11px] font-bold uppercase tracking-wider text-[#565E59]">
-                    <th className="py-3 px-4">Bahan Baku</th>
+                  <tr className="border-b border-[#E4E6E2] bg-[#F6F7F5] text-[11px] uppercase tracking-wider text-[#565E59]">
+                    <th className="py-3 px-4">Bahan</th>
                     <th className="py-3 px-3 text-right">Stok</th>
-                    <th className="py-3 px-3 text-right">Min. Stok</th>
-                    <th className="py-3 px-3 text-right">Harga Lama → Baru</th>
-                    <th className="py-3 px-3 text-right">
-                      HPP Aktif ({state.settings.costMethod === 'latest' ? 'Baru' : 'Avg'})
-                    </th>
+                    <th className="py-3 px-3 text-right">Min</th>
+                    <th className="py-3 px-3 text-right">HPP / Satuan</th>
+                    <th className="py-3 px-3 text-center">Status</th>
                     <th className="py-3 px-4 text-right">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E4E6E2]/80 text-[13px]">
+                <tbody className="divide-y divide-[#E4E6E2]">
                   {sortedIngredients.map((ing) => {
-                    const meta = getStockRowStyle(
-                      classifyStock(ing.stock, ing.min_stock),
-                      ing.stock <= 0
-                    );
-                    const oldCost = ing.prev_cost_per_unit ?? ing.avg_cost_per_unit;
-                    const newCost = ing.latest_cost_per_unit ?? ing.avg_cost_per_unit;
-                    const changed = oldCost !== newCost;
+                    const status = classifyStock(ing.stock, ing.min_stock);
+                    const badge =
+                      status === 'empty'
+                        ? { label: 'Habis', cls: 'bg-[#FEE2E2] text-[#991B1B]' }
+                        : status === 'low'
+                          ? { label: 'Menipis', cls: 'bg-[#FEF3C7] text-[#92400E]' }
+                          : { label: 'Aman', cls: 'bg-[#DCFCE7] text-[#166534]' };
                     return (
-                      <tr key={ing.id} className={`${meta.rowClass} transition-colors`}>
-                        <td className="py-3 px-4">
-                          <div className="font-bold text-[#141715]">{ing.name}</div>
-                          <div className="text-[11px] text-[#565E59] flex items-center gap-2 mt-0.5">
-                            <span>{ing.sku}</span>
-                            <span className={`font-bold ${meta.textClass}`}>· {meta.label}</span>
-                          </div>
+                      <tr key={ing.id} className={getStockRowStyle(status)}>
+                        <td className="py-3 px-4 font-semibold">{ing.name}</td>
+                        <td className="py-3 px-3 text-right tabular-nums font-bold">
+                          {ing.stock} {ing.unit}
                         </td>
-                        <td className={`py-3 px-3 text-right tabular-nums font-bold ${meta.textClass}`}>
-                          {ing.stock.toLocaleString('id-ID')} {ing.unit}
+                        <td className="py-3 px-3 text-right tabular-nums text-[#565E59]">
+                          {ing.min_stock} {ing.unit}
                         </td>
-                        <td className="py-3 px-3 text-right tabular-nums text-[#141715]">
-                          {ing.min_stock.toLocaleString('id-ID')} {ing.unit}
+                        <td className="py-3 px-3 text-right tabular-nums">
+                          {formatRupiah(ing.avg_cost_per_unit)}
                         </td>
-                        <td className="py-3 px-3 text-right tabular-nums text-[12px]">
-                          {changed ? (
-                            <>
-                              <span className="text-[#7A827D] line-through mr-1">
-                                {formatRupiah(oldCost)}
-                              </span>
-                              <span className="font-bold text-[#141715]">
-                                {formatRupiah(newCost)}
-                              </span>
-                            </>
-                          ) : (
-                            <span className="text-[#141715]">{formatRupiah(newCost)}</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums font-semibold text-[#141715]">
-                          {formatRupiah(ing.avg_cost_per_unit)}/{ing.unit}
+                        <td className="py-3 px-3 text-center">
+                          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${badge.cls}`}>
+                            {badge.label}
+                          </span>
                         </td>
                         <td className="py-3 px-4 text-right">
-                          <div className="inline-flex items-center gap-1.5">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openAdjustIngredientModal(ing, 'add')}
+                              className="px-2.5 py-1.5 rounded-lg border border-[#D4D8D1] text-[11px] font-semibold text-[#1B4332] hover:bg-[#F0FDF4] inline-flex items-center gap-1"
+                              title="Koreksi / Edit Stok Bahan"
+                            >
+                              <SlidersHorizontal className="w-3.5 h-3.5" />
+                              <span>Koreksi</span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => {
@@ -1027,27 +1119,20 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                                   unit: ing.unit,
                                   oldQty: ing.stock,
                                   oldAvgCost: ing.avg_cost_per_unit,
-                                  oldUnitCost: ing.latest_cost_per_unit ?? ing.avg_cost_per_unit,
+                                  oldUnitCost: ing.last_unit_cost || ing.avg_cost_per_unit,
                                 });
                                 setRestockQty('');
-                                setRestockUnit(ing.unit);
-                                setRestockConv('1');
+                                const opts = getPurchaseUnitOptions(ing.unit);
+                                const defOpt = opts[1] || opts[0];
+                                setRestockUnit(defOpt?.unit || ing.unit);
+                                setRestockConv(String(defOpt?.factor || 1));
                                 setRestockUnitPrice('');
                                 setRestockCostMethod(state.settings.costMethod);
                                 setRestockNote('');
                               }}
-                              className="min-h-[34px] px-2.5 rounded-lg bg-[#1B4332] text-white text-[12px] font-semibold"
+                              className="px-2.5 py-1.5 rounded-lg bg-[#1B4332] text-white text-[11px] font-semibold"
                             >
-                              Restok
-                            </button>
-                            <button
-                              type="button"
-                              title="Edit & Koreksi Stok (+ / - / Set)"
-                              aria-label={`Edit stok ${ing.name}`}
-                              onClick={() => openAdjustIngredientModal(ing, 'add')}
-                              className="w-8 h-8 rounded-lg bg-white border border-[#D4D8D1] flex items-center justify-center text-[#141715] hover:bg-[#F6F7F5]"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
+                              + Restok
                             </button>
                             <button
                               type="button"
@@ -1059,35 +1144,18 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                                   current: ing.min_stock,
                                   unit: ing.unit,
                                 });
-                                setMinStockInput('');
+                                setMinStockInput(String(ing.min_stock));
                               }}
-                              className="min-h-[34px] px-2.5 rounded-lg bg-white border border-[#D4D8D1] text-[#141715] text-[12px] font-semibold"
+                              className="px-2.5 py-1.5 rounded-lg border border-[#D4D8D1] text-[11px] font-semibold"
                             >
                               Min
                             </button>
                             <button
                               type="button"
-                              title="Hapus Bahan"
-                              aria-label={`Hapus ${ing.name}`}
-                              onClick={() => {
-                                const usedIn = state.items
-                                  .filter(
-                                    (it) =>
-                                      it.stock_type === 'recipe' &&
-                                      it.recipe.some((r) => r.ingredientId === ing.id)
-                                  )
-                                  .map((it) => it.name);
-                                setConfirmDelete({
-                                  kind: 'ingredient',
-                                  id: ing.id,
-                                  label: ing.name,
-                                  warning:
-                                    usedIn.length > 0
-                                      ? `Bahan ini masih terpakai di ${usedIn.length} resep (${usedIn.join(', ')}). Menghapusnya dapat memengaruhi kalkulasi HPP resep terkait.`
-                                      : undefined,
-                                });
-                              }}
-                              className="w-8 h-8 rounded-lg bg-white border border-[#FECACA] flex items-center justify-center text-[#991B1B]"
+                              onClick={() =>
+                                setConfirmDelete({ kind: 'ingredient', id: ing.id, label: ing.name })
+                              }
+                              className="p-1.5 rounded-lg border border-[#FCA5A5] text-[#991B1B]"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1099,938 +1167,389 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 </tbody>
               </table>
             </div>
-          </div>
-        </>
-      )}
-
-      {/* Modal Edit & Koreksi Stok Bahan Baku (tanpa duplikasi baris) */}
-      {adjustTarget && (() => {
-        const amt = Math.max(0, Number(adjustAmount) || 0);
-        const minVal = Math.max(0, Number(adjustMinStock) || 0);
-        const costVal = Math.max(0, Number(adjustCost) || 0);
-        const unitLabel = adjustUnit.trim() || adjustTarget.unit;
-        let nextStock = adjustTarget.stock;
-        let willClampZero = false;
-        if (adjustMode === 'add') {
-          nextStock = adjustTarget.stock + amt;
-        } else if (adjustMode === 'subtract') {
-          const rawNext = adjustTarget.stock - amt;
-          nextStock = Math.max(0, rawNext);
-          willClampZero = rawNext < 0;
-        } else {
-          nextStock = amt;
-        }
-        const deltaQty = nextStock - adjustTarget.stock;
-
-        return (
-          <div className="fixed inset-0 z-[75] bg-black/45 flex items-center justify-center p-4">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!adjustName.trim()) {
-                  setAdjustError('Nama bahan baku wajib diisi.');
-                  return;
-                }
-                if (adjustMode !== 'set' && amt <= 0) {
-                  setAdjustError(
-                    adjustMode === 'add'
-                      ? 'Jumlah penambahan stok harus lebih dari 0.'
-                      : 'Jumlah pengurangan stok harus lebih dari 0.'
-                  );
-                  return;
-                }
-                if (!adjustReason.trim()) {
-                  setAdjustError('Alasan / catatan koreksi wajib diisi agar tidak lupa saat audit.');
-                  return;
-                }
-                const payload: AdjustIngredientPayload = {
-                  id: adjustTarget.id,
-                  mode: adjustMode,
-                  deltaQty,
-                  nextStock,
-                  name: adjustName.trim(),
-                  sku: adjustSku.trim() || adjustTarget.sku,
-                  unit: unitLabel,
-                  min_stock: minVal,
-                  avg_cost_per_unit: costVal,
-                  reason: adjustReason.trim(),
-                };
-                if (handlers.onAdjustIngredient) {
-                  handlers.onAdjustIngredient(payload);
-                } else {
-                  if (deltaQty > 0) {
-                    handlers.onRestockIngredient(
-                      adjustTarget.id,
-                      deltaQty,
-                      costVal,
-                      `[${adjustMode.toUpperCase()}] ${payload.reason}`,
-                      'latest'
-                    );
-                  }
-                  handlers.onUpdateIngredientMinStock(adjustTarget.id, minVal);
-                }
-                setAdjustTarget(null);
-                flash('Koreksi stok bahan baku tersimpan.');
-              }}
-              className="bg-white w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-[#E4E6E2] p-5 space-y-3.5 text-[13px]"
-            >
-              <div className="flex items-center justify-between border-b border-[#E4E6E2] pb-3">
-                <div>
-                  <h3 className="font-bold text-[16px] text-[#141715]">
-                    Edit & Koreksi Stok · {adjustTarget.name}
-                  </h3>
-                  <p className="text-[12px] text-[#565E59] tabular-nums">
-                    Stok saat ini:{' '}
-                    <strong>
-                      {adjustTarget.stock} {adjustTarget.unit}
-                    </strong>
-                  </p>
-                </div>
-                <button type="button" onClick={() => setAdjustTarget(null)}>
-                  <X className="w-4 h-4 text-[#565E59]" />
-                </button>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAdjustMode('add');
-                    setAdjustAmount('');
-                    setAdjustError('');
-                  }}
-                  className={`h-10 rounded-xl text-[12px] font-semibold flex items-center justify-center gap-1.5 border ${
-                    adjustMode === 'add'
-                      ? 'bg-[#1B4332] text-white border-[#1B4332]'
-                      : 'bg-[#F6F7F5] text-[#141715] border-[#E4E6E2]'
-                  }`}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Tambah (+)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAdjustMode('subtract');
-                    setAdjustAmount('');
-                    setAdjustError('');
-                  }}
-                  className={`h-10 rounded-xl text-[12px] font-semibold flex items-center justify-center gap-1.5 border ${
-                    adjustMode === 'subtract'
-                      ? 'bg-[#991B1B] text-white border-[#991B1B]'
-                      : 'bg-[#F6F7F5] text-[#141715] border-[#E4E6E2]'
-                  }`}
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                  <span>Kurangi (-)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAdjustMode('set');
-                    setAdjustAmount(String(adjustTarget.stock));
-                    setAdjustError('');
-                  }}
-                  className={`h-10 rounded-xl text-[12px] font-semibold flex items-center justify-center gap-1.5 border ${
-                    adjustMode === 'set'
-                      ? 'bg-[#141715] text-white border-[#141715]'
-                      : 'bg-[#F6F7F5] text-[#141715] border-[#E4E6E2]'
-                  }`}
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>Set Stok</span>
-                </button>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">
-                  {adjustMode === 'add'
-                    ? `Jumlah Tambahan (${unitLabel})`
-                    : adjustMode === 'subtract'
-                      ? `Jumlah Pengurangan (${unitLabel})`
-                      : `Stok Baru (${unitLabel})`}
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  min="0"
-                  value={adjustAmount}
-                  onChange={(e) => {
-                    setAdjustAmount(e.target.value);
-                    setAdjustError('');
-                  }}
-                  placeholder="0"
-                  className="w-full h-11 px-3 rounded-xl border border-[#D4D8D1] font-bold tabular-nums"
-                />
-              </div>
-              <div className="rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] p-3 flex items-center justify-between tabular-nums text-[12px]">
-                <div>
-                  <div className="text-[#565E59]">Perubahan</div>
-                  <div className="font-bold text-[#141715]">
-                    {deltaQty >= 0 ? `+${deltaQty}` : deltaQty} {unitLabel}
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-[#565E59]">Estimasi Stok Akhir</div>
-                  <div className="font-bold text-[#1B4332]">
-                    {nextStock} {unitLabel}
-                  </div>
-                </div>
-              </div>
-              {willClampZero && (
-                <div className="rounded-xl bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 text-[12px] text-[#991B1B] flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>Jumlah kurang melebihi stok tersedia; stok akan dibatasi ke 0.</span>
-                </div>
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block font-semibold mb-1">Nama Bahan</label>
-                  <input
-                    value={adjustName}
-                    onChange={(e) => setAdjustName(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">SKU / Kode</label>
-                  <input
-                    value={adjustSku}
-                    onChange={(e) => setAdjustSku(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Satuan Dasar</label>
-                  <input
-                    value={adjustUnit}
-                    onChange={(e) => setAdjustUnit(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Min. Stok</label>
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    value={adjustMinStock}
-                    onChange={(e) => setAdjustMinStock(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold mb-1">
-                    HPP / Satuan ({formatRupiah(costVal)})
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    value={adjustCost}
-                    onChange={(e) => setAdjustCost(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Alasan / Catatan Koreksi (wajib)</label>
-                <input
-                  value={adjustReason}
-                  onChange={(e) => {
-                    setAdjustReason(e.target.value);
-                    setAdjustError('');
-                  }}
-                  placeholder="Contoh: Salah input opname, tumpah saat racik, koreksi stok awal"
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                />
-              </div>
-              {adjustError && (
-                <div className="text-[12px] font-semibold text-[#991B1B]">{adjustError}</div>
-              )}
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setAdjustTarget(null)}
-                  className="flex-1 min-h-[40px] rounded-xl border border-[#D4D8D1] font-semibold"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 min-h-[40px] rounded-xl bg-[#1B4332] text-white font-bold"
-                >
-                  Simpan Koreksi
-                </button>
-              </div>
-            </form>
-          </div>
-        );
-      })()}
-
-      {/* Sisa route/modal identik dengan view1_2.docx */}
-      {route === 'mgmt_categories' && (
-        <>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h1 className="text-[20px] font-bold text-[#141715]">Kategori Menu</h1>
-              <p className="text-[13px] text-[#565E59]">
-                Atur kategori yang tampil langsung di Mode Kasir dan filter barang.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingCat(null);
-                setCatName('');
-                setCatSlug('');
-                setCatModalOpen(true);
-              }}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-[13px] font-semibold flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Tambah Kategori</span>
-            </button>
-          </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {state.categories.map((cat) => {
-              const count = state.items.filter((i) => i.category === cat.slug).length;
-              return (
-                <div
-                  key={cat.id}
-                  className="bg-white rounded-2xl border border-[#E4E6E2] p-4 flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] flex items-center justify-center text-[#1B4332] shrink-0">
-                      <Tag className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-bold text-[15px] text-[#141715] truncate">{cat.name}</div>
-                      <div className="text-[12px] text-[#565E59] tabular-nums">
-                        Slug: {cat.slug} · {count} item
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingCat(cat);
-                        setCatName(cat.name);
-                        setCatSlug(cat.slug);
-                        setCatModalOpen(true);
-                      }}
-                      className="w-9 h-9 rounded-lg border border-[#E4E6E2] flex items-center justify-center text-[#141715] hover:bg-[#F6F7F5]"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setConfirmDelete({ kind: 'category', id: cat.id, label: cat.name })
-                      }
-                      className="w-9 h-9 rounded-lg border border-[#FECACA] flex items-center justify-center text-[#991B1B] hover:bg-[#FEF2F2]"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
           </div>
         </>
       )}
 
       {route === 'mgmt_opname' && (
         <>
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 className="text-[20px] font-bold text-[#141715]">Stok Opname</h1>
-              <p className="text-[13px] text-[#565E59]">
-                Isi stok fisik aktual untuk bahan baku atau barang jadi yang ingin dikoreksi. Kosongkan baris yang tidak diubah.
+              <h2 className="text-[20px] font-bold">Stok Opname</h2>
+              <p className="text-[12px] text-[#565E59]">
+                Catat hasil hitung fisik bahan baku dan barang jadi; selisih otomatis tercatat ke jurnal.
               </p>
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <input
-              type="text"
-              value={opnameNote}
-              onChange={(e) => setOpnameNote(e.target.value)}
-              placeholder="Catatan opname (misal: Opname penutupan minggu ini)"
-              className="flex-1 min-w-[220px] h-10 px-3 rounded-xl bg-white border border-[#E4E6E2] text-[13px]"
-            />
             <button
               type="button"
               onClick={() => {
-                const entries: {
-                  targetType: 'ingredient' | 'finished';
-                  targetId: string;
-                  physicalStock: number;
-                  note: string;
-                }[] = [];
-                Object.entries(opnameValues).forEach(([key, raw]) => {
-                  if (raw.trim() === '') return;
-                  const val = Math.max(0, Number(raw));
-                  if (!Number.isFinite(val)) return;
-                  const [type, id] = key.split(':');
-                  if (type === 'ingredient' || type === 'finished') {
-                    entries.push({
-                      targetType: type,
-                      targetId: id,
-                      physicalStock: val,
-                      note: opnameNote.trim() || 'Koreksi stok opname',
-                    });
-                  }
-                });
+                const entries = state.ingredients
+                  .filter((ing) => opnameValues[`ing_${ing.id}`] !== undefined && opnameValues[`ing_${ing.id}`] !== '')
+                  .map((ing) => ({
+                    targetType: 'ingredient' as const,
+                    targetId: ing.id,
+                    physicalStock: Math.max(0, Number(opnameValues[`ing_${ing.id}`]) || 0),
+                    note: opnameNote.trim() || 'Stok opname fisik',
+                  }));
                 if (entries.length === 0) {
-                  flash('Isi minimal satu kolom stok fisik.');
+                  flash('Isi minimal satu stok fisik terlebih dahulu.');
                   return;
                 }
                 handlers.onSubmitOpname(entries);
                 setOpnameValues({});
                 setOpnameNote('');
-                flash(`${entries.length} penyesuaian stok opname tersimpan.`);
+                flash(`Stok opname ${entries.length} item disimpan.`);
               }}
-              className="min-h-[40px] px-4 rounded-xl bg-[#1B4332] text-white text-[13px] font-bold hover:bg-[#143326]"
+              className="min-h-[42px] px-5 rounded-xl bg-[#1B4332] text-white text-[13px] font-bold"
             >
-              Simpan Opname
+              Simpan Hasil Opname
             </button>
           </div>
+          <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
+            <label className="block text-[12px] font-semibold text-[#565E59] mb-1">Catatan Opname</label>
+            <input
+              value={opnameNote}
+              onChange={(e) => setOpnameNote(e.target.value)}
+              placeholder="Contoh: Opname akhir shift malam oleh kasir"
+              className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] text-[13px]"
+            />
+          </div>
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[640px]">
-                <thead>
-                  <tr className="border-b border-[#E4E6E2] bg-[#FAFBFA] text-[11px] font-bold uppercase tracking-wider text-[#565E59]">
-                    <th className="py-3 px-4">Item / Tipe</th>
-                    <th className="py-3 px-3 text-right">Stok Sistem</th>
-                    <th className="py-3 px-3 text-right w-40">Stok Fisik</th>
-                    <th className="py-3 px-4 text-right">Selisih</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E4E6E2]/80 text-[13px]">
-                  {sortByStockPriority(state.ingredients).map((ing) => {
-                    const key = `ingredient:${ing.id}`;
-                    const raw = opnameValues[key] ?? '';
-                    const hasVal = raw.trim() !== '';
-                    const diff = hasVal ? Number(raw) - ing.stock : 0;
-                    const meta = getStockRowStyle(
-                      classifyStock(ing.stock, ing.min_stock),
-                      ing.stock <= 0
-                    );
-                    return (
-                      <tr key={key} className={meta.rowClass}>
-                        <td className="py-2.5 px-4">
-                          <div className="font-bold text-[#141715]">{ing.name}</div>
-                          <div className="text-[11px] text-[#565E59]">Bahan Baku · {ing.sku}</div>
-                        </td>
-                        <td className="py-2.5 px-3 text-right tabular-nums font-semibold">
-                          {ing.stock} {ing.unit}
-                        </td>
-                        <td className="py-2.5 px-3 text-right">
-                          <input
-                            type="number"
-                            inputMode="decimal"
-                            min={0}
-                            value={raw}
-                            onChange={(e) =>
-                              setOpnameValues((prev) => ({ ...prev, [key]: e.target.value }))
-                            }
-                            placeholder="0"
-                            className="w-28 h-9 px-2.5 text-right rounded-lg bg-white border border-[#D4D8D1] text-[13px] font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1B4332]"
-                          />
-                        </td>
-                        <td
-                          className={`py-2.5 px-4 text-right tabular-nums font-bold ${
-                            !hasVal
-                              ? 'text-[#848C86]'
-                              : diff < 0
-                                ? 'text-[#991B1B]'
-                                : diff > 0
-                                  ? 'text-[#166534]'
-                                  : 'text-[#565E59]'
-                          }`}
-                        >
-                          {!hasVal ? '-' : `${diff > 0 ? '+' : ''}${diff} ${ing.unit}`}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {sortByStockPriority(
-                    state.items.filter((i) => i.stock_type === 'finished')
-                  ).map((item) => {
-                    const key = `finished:${item.id}`;
-                    const raw = opnameValues[key] ?? '';
-                    const hasVal = raw.trim() !== '';
-                    const diff = hasVal ? Number(raw) - item.stock : 0;
-                    const meta = getStockRowStyle(
-                      classifyStock(item.stock, item.min_stock),
-                      item.stock <= 0
-                    );
-                    return (
-                      <tr key={key} className={meta.rowClass}>
-                        <td className="py-2.5 px-4">
-                          <div className="font-bold text-[#141715]">{item.name}</div>
-                          <div className="text-[11px] text-[#565E59]">Barang Jadi · {item.sku}</div>
-                        </td>
-                        <td className="py-2.5 px-3 text-right tabular-nums font-semibold">
-                          {item.stock} {item.unit}
-                        </td>
-                        <td className="py-2.5 px-3 text-right">
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min={0}
-                            value={raw}
-                            onChange={(e) =>
-                              setOpnameValues((prev) => ({ ...prev, [key]: e.target.value }))
-                            }
-                            placeholder="0"
-                            className="w-28 h-9 px-2.5 text-right rounded-lg bg-white border border-[#D4D8D1] text-[13px] font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-[#1B4332]"
-                          />
-                        </td>
-                        <td
-                          className={`py-2.5 px-4 text-right tabular-nums font-bold ${
-                            !hasVal
-                              ? 'text-[#848C86]'
-                              : diff < 0
-                                ? 'text-[#991B1B]'
-                                : diff > 0
-                                  ? 'text-[#166534]'
-                                  : 'text-[#565E59]'
-                          }`}
-                        >
-                          {!hasVal ? '-' : `${diff > 0 ? '+' : ''}${diff} ${item.unit}`}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <table className="w-full text-left border-collapse text-[13px]">
+              <thead>
+                <tr className="border-b border-[#E4E6E2] bg-[#F6F7F5] text-[11px] uppercase text-[#565E59]">
+                  <th className="py-3 px-4">Bahan Baku</th>
+                  <th className="py-3 px-3 text-right">Stok Sistem</th>
+                  <th className="py-3 px-3 text-right">Stok Fisik</th>
+                  <th className="py-3 px-4 text-right">Selisih</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E4E6E2]">
+                {state.ingredients.map((ing) => {
+                  const key = `ing_${ing.id}`;
+                  const raw = opnameValues[key];
+                  const hasVal = raw !== undefined && raw !== '';
+                  const phys = hasVal ? Math.max(0, Number(raw) || 0) : ing.stock;
+                  const diff = phys - ing.stock;
+                  return (
+                    <tr key={ing.id}>
+                      <td className="py-2.5 px-4 font-semibold">{ing.name}</td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-[#565E59]">
+                        {ing.stock} {ing.unit}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          value={raw ?? ''}
+                          onChange={(e) => setOpnameValues((prev) => ({ ...prev, [key]: e.target.value }))}
+                          placeholder={String(ing.stock)}
+                          className="w-28 h-9 px-2.5 rounded-lg border border-[#D4D8D1] text-right tabular-nums"
+                        />
+                      </td>
+                      <td
+                        className={`py-2.5 px-4 text-right tabular-nums font-bold ${
+                          diff < 0 ? 'text-[#991B1B]' : diff > 0 ? 'text-[#166534]' : 'text-[#565E59]'
+                        }`}
+                      >
+                        {diff > 0 ? `+${diff}` : diff} {ing.unit}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </>
       )}
 
       {route === 'mgmt_recipes' && (
         <>
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 className="text-[20px] font-bold text-[#141715]">Resep & Produksi</h1>
-              <p className="text-[13px] text-[#565E59]">
-                Catat produksi batch untuk menambah stok siap jual sekaligus memotong bahan baku otomatis.
+              <h2 className="text-[20px] font-bold">Resep &amp; Batch Produksi</h2>
+              <p className="text-[12px] text-[#565E59]">
+                Komposisi bahan baku per porsi, estimasi HPP otomatis, dan produksi batch.
               </p>
             </div>
             <button
               type="button"
               onClick={() => openRecipeModal()}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-[13px] font-semibold flex items-center gap-1.5"
+              className="min-h-[40px] px-4 rounded-xl bg-[#1B4332] text-white text-[13px] font-bold flex items-center gap-1.5"
             >
-              <Plus className="w-4 h-4" />
-              <span>Menu Racikan</span>
+              <FlaskConical className="w-4 h-4" />
+              <span>Buat Menu Racikan</span>
             </button>
           </div>
           {renderSearchBar('Cari menu racikan...')}
-          <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[760px]">
-                <thead>
-                  <tr className="border-b border-[#E4E6E2] bg-[#FAFBFA] text-[11px] font-bold uppercase tracking-wider text-[#565E59]">
-                    <th className="py-3 px-4">Menu Racikan & Komposisi</th>
-                    <th className="py-3 px-3 text-right">Batch / Bisa Dibuat</th>
-                    <th className="py-3 px-3 text-right">HPP Resep</th>
-                    <th className="py-3 px-3 text-right">Offline / Margin</th>
-                    <th className="py-3 px-4 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E4E6E2]/80 text-[13px]">
-                  {recipeItems.map((item) => {
-                    const meta = classifyAnyMenuItem(item, state.items, state.ingredients);
-                    const hpp = calculateItemHpp(item, state.items, state.ingredients);
-                    const rawPortions = calculateRawPortions(item, state.ingredients);
-                    const marginPct =
-                      item.sell_price > 0 ? ((item.sell_price - hpp) / item.sell_price) * 100 : 0;
-                    const ingSummary = item.recipe
-                      .map((r) => {
-                        const ing = state.ingredients.find((i) => i.id === r.ingredientId);
-                        return ing ? `${ing.name} ${r.qty}${ing.unit}` : '';
-                      })
-                      .filter(Boolean)
-                      .join(', ');
-                    return (
-                      <tr key={item.id} className={meta.rowClass}>
-                        <td className="py-3 px-4 max-w-xs">
-                          <div className="flex items-center gap-3">
-                            <MenuThumbnail
-                              name={item.name}
-                              category={item.category}
-                              stockType={item.stock_type}
-                              imageUrl={item.imageUrl}
-                              size="sm"
-                            />
-                            <div className="min-w-0">
-                              <div className="font-bold text-[#141715] truncate">{item.name}</div>
-                              <div className="text-[11px] text-[#565E59] truncate mt-0.5">{ingSummary}</div>
-                              <div className={`text-[11px] font-bold mt-0.5 ${meta.textClass}`}>
-                                Status: {meta.label} · {item.category}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums">
-                          <div className={`font-bold ${meta.textClass}`}>
-                            {item.batch_stock + rawPortions} {item.unit}
-                          </div>
-                          <div className="text-[11px] text-[#565E59]">
-                            Batch {item.batch_stock} · Bahan {rawPortions}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums font-medium">
-                          {formatRupiah(hpp)}
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums">
-                          <div className="font-bold text-[#141715]">{formatRupiah(item.sell_price)}</div>
-                          <div className="text-[11px] text-[#565E59]">Margin {marginPct.toFixed(0)}%</div>
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setProduceTarget(item);
-                                setProduceQty('');
-                                setProduceNote('');
-                                setProduceError('');
-                              }}
-                              className="min-h-[34px] px-2.5 rounded-lg bg-[#1B4332] text-white text-[12px] font-semibold"
-                            >
-                              Produksi
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handlers.onOpenPriceEditor(item.id)}
-                              className="min-h-[34px] px-2.5 rounded-lg bg-white border border-[#D4D8D1] text-[#141715] text-[12px] font-semibold"
-                            >
-                              Harga
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openRecipeModal(item)}
-                              title="Edit Resep"
-                              className="w-8 h-8 rounded-lg bg-white border border-[#D4D8D1] flex items-center justify-center text-[#141715]"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              title="Hapus Resep"
-                              aria-label={`Hapus ${item.name}`}
-                              onClick={() => {
-                                const usedBundles = state.items
-                                  .filter(
-                                    (b) =>
-                                      b.stock_type === 'bundle' &&
-                                      (b.bundle_items || []).some((c) => c.itemId === item.id)
-                                  )
-                                  .map((b) => b.name);
-                                setConfirmDelete({
-                                  kind: 'item',
-                                  id: item.id,
-                                  label: item.name,
-                                  warning:
-                                    usedBundles.length > 0
-                                      ? `Resep ini masih terpakai di paket bundling (${usedBundles.join(', ')}).`
-                                      : undefined,
-                                });
-                              }}
-                              className="w-8 h-8 rounded-lg bg-white border border-[#FECACA] flex items-center justify-center text-[#991B1B]"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {recipeItems.map((item) => {
+              const hpp = calculateItemHpp(item, state.items, state.ingredients);
+              const rawPortions = calculateRawPortions(item, state.ingredients);
+              const sellPortions = calculateAvailablePortions(item, state.items, state.ingredients);
+              return (
+                <div key={item.id} className="bg-white rounded-2xl border border-[#E4E6E2] p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <MenuThumbnail item={item} size="md" />
+                      <div>
+                        <div className="font-bold text-[15px]">{item.name}</div>
+                        <div className="text-[12px] text-[#565E59] tabular-nums">
+                          HPP {formatRupiah(hpp)} · Jual {formatRupiah(item.sell_price)}
+                        </div>
+                        <div className="text-[11px] text-[#1B4332] font-semibold tabular-nums">
+                          Siap jual: {sellPortions} {item.unit} (Batch bahan: {rawPortions} {item.unit})
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openRecipeModal(item)}
+                      className="p-2 rounded-lg border border-[#D4D8D1]"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="text-[12px] bg-[#F6F7F5] rounded-xl p-2.5 space-y-1">
+                    {item.recipe.map((r, idx) => {
+                      const ing = state.ingredients.find((i) => i.id === r.ingredientId);
+                      return (
+                        <div key={idx} className="flex justify-between tabular-nums">
+                          <span>{ing?.name || r.ingredientId}</span>
+                          <span className="font-semibold">
+                            {r.qty} {ing?.unit || ''}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProduceTarget(item);
+                        setProduceQty('');
+                        setProduceNote('');
+                        setProduceError('');
+                      }}
+                      className="flex-1 min-h-[38px] rounded-xl bg-[#1B4332] text-white text-[12px] font-bold"
+                    >
+                      Produksi Batch
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDelete({ kind: 'item', id: item.id, label: item.name })
+                      }
+                      className="min-h-[38px] px-3 rounded-xl border border-[#FCA5A5] text-[#991B1B] text-[12px] font-semibold"
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </>
       )}
 
       {route === 'mgmt_bundles' && (
         <>
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 className="text-[20px] font-bold text-[#141715]">Bundling Menu</h1>
-              <p className="text-[13px] text-[#565E59]">
-                HPP bundling adalah total HPP item penyusun (tidak mengubah HPP master). Stok penyusun otomatis terpotong saat terjual.
+              <h2 className="text-[20px] font-bold">Paket Bundling</h2>
+              <p className="text-[12px] text-[#565E59]">
+                Gabungkan beberapa menu/barang menjadi 1 paket dengan harga tetap atau diskon %.
               </p>
             </div>
             <button
               type="button"
               onClick={() => openBundleModal()}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-[13px] font-semibold flex items-center gap-1.5"
+              className="min-h-[40px] px-4 rounded-xl bg-[#1B4332] text-white text-[13px] font-bold flex items-center gap-1.5"
             >
-              <Plus className="w-4 h-4" />
-              <span>Bundling Menu</span>
+              <Layers className="w-4 h-4" />
+              <span>Buat Paket Bundling</span>
             </button>
           </div>
-          <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[720px]">
-                <thead>
-                  <tr className="border-b border-[#E4E6E2] bg-[#FAFBFA] text-[11px] font-bold uppercase tracking-wider text-[#565E59]">
-                    <th className="py-3 px-4">Paket & Isi</th>
-                    <th className="py-3 px-3 text-right">Kuota Paket</th>
-                    <th className="py-3 px-3 text-right">Normal Eceran</th>
-                    <th className="py-3 px-3 text-right">HPP Paket</th>
-                    <th className="py-3 px-3 text-right">Harga Paket</th>
-                    <th className="py-3 px-4 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E4E6E2]/80 text-[13px]">
-                  {bundleItems.map((item) => {
-                    const meta = classifyAnyMenuItem(item, state.items, state.ingredients);
-                    const avail = calculateAvailablePortions(item, state.ingredients, state.items);
-                    const normalTotal = calculateBundleNormalPrice(item, state.items, 'offline');
-                    const hpp = calculateItemHpp(item, state.items, state.ingredients);
-                    const desc = (item.bundle_items || [])
-                      .map((b) => {
-                        const child = state.items.find((i) => i.id === b.itemId);
-                        return child ? `${b.qty}x ${child.name}` : '';
-                      })
-                      .filter(Boolean)
-                      .join(' + ');
-                    return (
-                      <tr key={item.id} className={meta.rowClass}>
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-3">
-                            <MenuThumbnail
-                              name={item.name}
-                              category={item.category}
-                              stockType={item.stock_type}
-                              imageUrl={item.imageUrl}
-                              size="sm"
-                            />
-                            <div className="min-w-0">
-                              <div className="font-bold text-[#141715] truncate">{item.name}</div>
-                              <div className="text-[11px] text-[#565E59] mt-0.5">{desc}</div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className={`py-3 px-3 text-right tabular-nums font-bold ${meta.textClass}`}>
-                          {avail} paket
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums text-[#565E59]">
-                          {formatRupiah(normalTotal)}
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums font-medium">
-                          {formatRupiah(hpp)}
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums">
-                          <div className="font-bold text-[#141715]">{formatRupiah(item.sell_price)}</div>
-                          <div className="text-[11px] text-[#565E59]">
-                            {item.bundle_pricing_mode === 'discount_pct'
-                              ? `Diskon ${item.bundle_discount_pct || 0}%`
-                              : 'Harga Tetap'}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handlers.onOpenPriceEditor(item.id)}
-                              className="min-h-[34px] px-2.5 rounded-lg bg-[#1B4332] text-white text-[12px] font-semibold"
-                            >
-                              Harga
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openBundleModal(item)}
-                              className="w-8 h-8 rounded-lg bg-white border border-[#D4D8D1] flex items-center justify-center text-[#141715]"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setConfirmDelete({ kind: 'item', id: item.id, label: item.name })
-                              }
-                              className="w-8 h-8 rounded-lg bg-white border border-[#FECACA] flex items-center justify-center text-[#991B1B]"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {bundleItems.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-[#565E59]">
-                        Belum ada bundling menu.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {bundleItems.map((item) => {
+              const normal = calculateBundleNormalPrice(item, state.items);
+              const hpp = calculateItemHpp(item, state.items, state.ingredients);
+              return (
+                <div key={item.id} className="bg-white rounded-2xl border border-[#E4E6E2] p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <MenuThumbnail item={item} size="md" />
+                      <div>
+                        <div className="font-bold text-[15px]">{item.name}</div>
+                        <div className="text-[12px] text-[#565E59] tabular-nums">
+                          Normal {formatRupiah(normal)} → Paket{' '}
+                          <strong className="text-[#1B4332]">{formatRupiah(item.sell_price)}</strong>
+                        </div>
+                        <div className="text-[11px] text-[#565E59] tabular-nums">HPP Paket: {formatRupiah(hpp)}</div>
+                      </div>
+                    </div>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openBundleModal(item)}
+                        className="p-2 rounded-lg border border-[#D4D8D1]"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setConfirmDelete({ kind: 'item', id: item.id, label: item.name })
+                        }
+                        className="p-2 rounded-lg border border-[#FCA5A5] text-[#991B1B]"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </>
       )}
 
       {route === 'mgmt_promos' && (
         <>
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 className="text-[20px] font-bold text-[#141715]">Promo Persentase</h1>
-              <p className="text-[13px] text-[#565E59]">
-                Promo aktif langsung berlaku di Mode Kasir dan tercetak pada struk customer (harga normal, diskon %, harga promo).
+              <h2 className="text-[20px] font-bold">Promo &amp; Diskon</h2>
+              <p className="text-[12px] text-[#565E59]">
+                Atur diskon per channel dengan peringatan otomatis jika harga jatuh di bawah HPP.
               </p>
             </div>
             <button
               type="button"
               onClick={() => openPromoModal()}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-[13px] font-semibold flex items-center gap-1.5"
+              className="min-h-[40px] px-4 rounded-xl bg-[#1B4332] text-white text-[13px] font-bold flex items-center gap-1.5"
             >
-              <Plus className="w-4 h-4" />
-              <span>Tambah Promo</span>
+              <Tag className="w-4 h-4" />
+              <span>Buat Promo</span>
             </button>
           </div>
-          <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {state.promos.map((promo) => {
-              const targetLabel =
+              const warns = getPromoWarnings(promo);
+              const targetNames =
                 promo.targetItemId === 'all'
                   ? 'Semua Menu'
-                  : Array.isArray(promo.targetItemIds) && promo.targetItemIds.length > 0
-                    ? (() => {
-                        const names = promo.targetItemIds
-                          .map((id) => state.items.find((i) => i.id === id)?.name)
-                          .filter(Boolean) as string[];
-                        if (names.length === 0) return 'Item dihapus';
-                        if (names.length <= 2) return names.join(', ');
-                        return `${names.length} Menu (${names.slice(0, 2).join(', ')}, +${names.length - 2})`;
-                      })()
-                    : state.items.find((i) => i.id === promo.targetItemId)?.name || 'Item dihapus';
-              const warnings = getPromoWarnings(promo);
+                  : Array.isArray(promo.targetItemIds) && promo.targetItemIds.length > 1
+                    ? promo.targetItemIds
+                        .map((id) => state.items.find((i) => i.id === id)?.name)
+                        .filter(Boolean)
+                        .join(', ')
+                    : state.items.find((i) => i.id === (promo.targetItemIds?.[0] || promo.targetItemId))?.name ||
+                      promo.targetItemId;
               return (
-                <div
-                  key={promo.id}
-                  className={`rounded-2xl border p-4 bg-white ${
-                    warnings.length > 0 ? 'border-[#FECACA]' : 'border-[#E4E6E2]'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+                <div key={promo.id} className="bg-white rounded-2xl border border-[#E4E6E2] p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-[15px] text-[#141715]">{promo.name}</span>
-                        <span className="px-2 py-0.5 rounded-md bg-[#EEF0EC] text-[#1B4332] text-[11px] font-bold tabular-nums">
-                          {promo.code} · -{promo.discountPct}%
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
-                            promo.active
-                              ? 'bg-[#DCFCE7] text-[#166534]'
-                              : 'bg-[#EEF0EC] text-[#565E59]'
-                          }`}
-                        >
-                          {promo.active ? 'Aktif' : 'Nonaktif'}
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-[15px]">{promo.name}</span>
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#FEF3C7] text-[#92400E]">
+                          -{promo.discountPct}%
                         </span>
                       </div>
-                      <div className="text-[12px] text-[#565E59] mt-1">
-                        Target: <strong className="text-[#141715]">{targetLabel}</strong> · Channel:{' '}
-                        {promo.channels.join(', ')} · Periode: {promo.startDate} s/d {promo.endDate}
+                      <div className="text-[12px] text-[#565E59]">
+                        Kode: <strong>{promo.code}</strong> · Target: {targetNames}
+                      </div>
+                      <div className="text-[11px] text-[#565E59]">
+                        Channel: {promo.channels.join(', ')} · {promo.startDate} s/d {promo.endDate}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handlers.onTogglePromo(promo.id)}
-                        className="min-h-[36px] px-3 rounded-lg border border-[#D4D8D1] bg-white text-[12px] font-semibold text-[#141715]"
-                      >
-                        {promo.active ? 'Nonaktifkan' : 'Aktifkan'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openPromoModal(promo)}
-                        className="w-9 h-9 rounded-lg border border-[#D4D8D1] flex items-center justify-center text-[#141715]"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConfirmDelete({ kind: 'promo', id: promo.id, label: promo.name })
-                        }
-                        className="w-9 h-9 rounded-lg border border-[#FECACA] flex items-center justify-center text-[#991B1B]"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handlers.onTogglePromo(promo.id)}
+                      className={`px-3 py-1.5 rounded-full text-[11px] font-bold ${
+                        promo.active ? 'bg-[#DCFCE7] text-[#166534]' : 'bg-[#F3F4F6] text-[#4B5563]'
+                      }`}
+                    >
+                      {promo.active ? 'Aktif' : 'Nonaktif'}
+                    </button>
                   </div>
-                  {warnings.length > 0 && (
-                    <div className="mt-3 px-3 py-2 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-[12px] flex items-start gap-2">
-                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                      <div>
-                        <strong>Peringatan Rugi (Harga Promo &lt; HPP):</strong>{' '}
-                        {warnings.slice(0, 3).join(' · ')}
-                        {warnings.length > 3 ? ` (+${warnings.length - 3} lainnya)` : ''}
+                  {warns.length > 0 && (
+                    <div className="p-2.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[11px] text-[#991B1B] space-y-0.5">
+                      <div className="font-bold flex items-center gap-1">
+                        <AlertTriangle className="w-3.5 h-3.5" /> Peringatan Margin / HPP:
                       </div>
+                      {warns.slice(0, 3).map((w, idx) => (
+                        <div key={idx}>{w}</div>
+                      ))}
                     </div>
                   )}
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openPromoModal(promo)}
+                      className="px-3 py-1.5 rounded-lg border border-[#D4D8D1] text-[12px] font-semibold"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmDelete({ kind: 'promo', id: promo.id, label: promo.name })
+                      }
+                      className="px-3 py-1.5 rounded-lg border border-[#FCA5A5] text-[#991B1B] text-[12px] font-semibold"
+                    >
+                      Hapus
+                    </button>
+                  </div>
                 </div>
               );
             })}
-            {state.promos.length === 0 && (
-              <div className="bg-white rounded-2xl border border-[#E4E6E2] p-10 text-center text-[#565E59] text-[13px]">
-                Belum ada promo persentase.
-              </div>
-            )}
           </div>
         </>
       )}
 
-      {/* Semua modal pendukung (item, kategori, bahan, restok, minStock, resep, produksi, bundling, promo, hapus) */}
       {itemModalOpen && (
         <div className="fixed inset-0 z-[70] bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               if (!itemName.trim()) return;
-              const finalPrice =
+              const resolvedPrice =
                 itemPrice.trim() !== '' ? parseCurrencyInput(itemPrice) : editingItem?.sell_price || 0;
-              const finalStock =
-                itemStock.trim() !== '' ? parseNumericInput(itemStock) : editingItem?.stock || 0;
-              const finalMin =
+              const resolvedStock =
+                itemStock.trim() !== '' ? Math.max(0, parseNumericInput(itemStock)) : editingItem?.stock || 0;
+              const resolvedMinStock =
                 itemMinStock.trim() !== ''
-                  ? parseNumericInput(itemMinStock)
+                  ? Math.max(0, parseNumericInput(itemMinStock))
                   : editingItem?.min_stock || 0;
-              const finalCost =
+              const resolvedCost =
                 itemCost.trim() !== ''
-                  ? parseCurrencyInput(itemCost)
+                  ? Math.max(0, parseCurrencyInput(itemCost))
                   : editingItem?.avg_cost_per_unit || 0;
               handlers.onSaveFinishedItem({
                 id: editingItem?.id,
                 name: itemName.trim(),
-                sku: itemSku.trim() || `BRG-${Date.now().toString().slice(-3)}`,
+                sku: itemSku.trim() || `BRG-${Date.now().toString().slice(-4)}`,
                 barcode: itemBarcode.trim(),
                 category: itemCategory,
                 station: itemStation,
                 unit: itemUnit.trim() || 'pcs',
-                sell_price: finalPrice,
+                sell_price: resolvedPrice,
                 taxMode: itemTaxMode,
-                stock: finalStock,
-                min_stock: finalMin,
-                avg_cost_per_unit: finalCost,
+                stock: resolvedStock,
+                min_stock: resolvedMinStock,
+                avg_cost_per_unit: resolvedCost,
                 imageUrl: itemImageUrl.trim() || undefined,
               });
               setItemModalOpen(false);
-              flash(editingItem ? 'Barang berhasil diperbarui.' : 'Barang jadi ditambahkan.');
+              flash(editingItem ? 'Barang diperbarui.' : 'Barang ditambahkan.');
             }}
-            className="bg-white w-full sm:max-w-md max-h-[90vh] rounded-t-2xl sm:rounded-2xl border border-[#E4E6E2] flex flex-col overflow-hidden"
+            className="bg-white w-full sm:max-w-lg max-h-[92vh] rounded-t-2xl sm:rounded-2xl border border-[#E4E6E2] flex flex-col overflow-hidden"
           >
             <div className="px-5 py-4 border-b border-[#E4E6E2] flex items-center justify-between">
               <h3 className="font-bold text-[16px]">
-                {editingItem ? 'Edit Barang Jadi' : 'Tambah Barang Jadi'}
+                {editingItem ? 'Edit Barang Jadi' : '+ Tambah Barang Jadi'}
               </h3>
               <button type="button" onClick={() => setItemModalOpen(false)}>
                 <X className="w-4 h-4 text-[#565E59]" />
@@ -2044,22 +1563,21 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 value={itemImageUrl}
                 onChange={setItemImageUrl}
               />
-              <div>
-                <label className="block font-semibold mb-1">Nama Barang</label>
-                <input
-                  required
-                  value={itemName}
-                  onChange={(e) => setItemName(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                />
-              </div>
               <div className="grid grid-cols-2 gap-2.5">
+                <div className="col-span-2">
+                  <label className="block font-semibold mb-1">Nama Barang</label>
+                  <input
+                    required
+                    value={itemName}
+                    onChange={(e) => setItemName(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+                  />
+                </div>
                 <div>
                   <label className="block font-semibold mb-1">SKU</label>
                   <input
                     value={itemSku}
                     onChange={(e) => setItemSku(e.target.value)}
-                    placeholder="AIR-03"
                     className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
                   />
                 </div>
@@ -2068,18 +1586,15 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   <input
                     value={itemBarcode}
                     onChange={(e) => setItemBarcode(e.target.value)}
-                    placeholder="Opsional"
                     className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
                   />
                 </div>
-              </div>
-              <div className="grid grid-cols-3 gap-2.5">
                 <div>
                   <label className="block font-semibold mb-1">Kategori</label>
                   <select
                     value={itemCategory}
                     onChange={(e) => setItemCategory(e.target.value)}
-                    className="w-full h-10 px-2 rounded-xl border border-[#D4D8D1] bg-white"
+                    className="w-full h-10 px-2.5 rounded-xl border border-[#D4D8D1] bg-white"
                   >
                     {state.categories.map((c) => (
                       <option key={c.id} value={c.slug}>
@@ -2093,123 +1608,73 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   <select
                     value={itemStation}
                     onChange={(e) => setItemStation(e.target.value as 'kitchen' | 'bar')}
-                    className="w-full h-10 px-2 rounded-xl border border-[#D4D8D1] bg-white"
+                    className="w-full h-10 px-2.5 rounded-xl border border-[#D4D8D1] bg-white"
                   >
                     <option value="bar">Bar</option>
                     <option value="kitchen">Dapur</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1">Satuan</label>
-                  <input
-                    value={itemUnit}
-                    onChange={(e) => setItemUnit(e.target.value)}
-                    placeholder="pcs"
-                    className="w-full h-10 px-2.5 rounded-xl border border-[#D4D8D1]"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block font-semibold mb-1">Harga Offline (Rp)</label>
+                  <label className="block font-semibold mb-1">Harga Jual Offline (Rp)</label>
                   <input
                     type="text"
                     inputMode="numeric"
                     value={itemPrice}
                     onChange={(e) => setItemPrice(formatThousandsInput(e.target.value))}
-                    placeholder="0"
+                    placeholder={editingItem ? formatRupiah(editingItem.sell_price) : '0'}
                     className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
                   />
-                  {editingItem && (
-                    <span className="text-[11px] text-[#565E59]">
-                      Saat ini: {formatRupiah(editingItem.sell_price)}
-                    </span>
-                  )}
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1">Modal / HPP (Rp)</label>
+                  <label className="block font-semibold mb-1">HPP / Satuan (Rp)</label>
                   <input
                     type="text"
                     inputMode="numeric"
                     value={itemCost}
                     onChange={(e) => setItemCost(formatThousandsInput(e.target.value))}
-                    placeholder="0"
+                    placeholder={editingItem ? formatRupiah(editingItem.avg_cost_per_unit) : '0'}
                     className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
                   />
-                  {editingItem && (
-                    <span className="text-[11px] text-[#565E59]">
-                      Saat ini: {formatRupiah(editingItem.avg_cost_per_unit)}
-                    </span>
-                  )}
                 </div>
-              </div>
-              <div className="p-3 rounded-xl border border-[#E4E6E2] bg-[#FAFBFA] space-y-2">
-                <div className="flex items-center justify-between text-[12px]">
-                  <span className="font-semibold">Opsi Pajak (tidak ubah HPP)</span>
-                  <span className="text-[11px] text-[#565E59]">
-                    {state.settings.taxName} {state.settings.taxRatePct}%
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['exempt', 'inclusive', 'exclusive'] as const).map((tm) => (
-                    <button
-                      key={tm}
-                      type="button"
-                      onClick={() => setItemTaxMode(tm)}
-                      className={`h-8 rounded-lg text-[11px] font-semibold border ${
-                        itemTaxMode === tm
-                          ? 'bg-accent text-white border-accent'
-                          : 'bg-white text-[#141715] border-[#D4D8D1]'
-                      }`}
-                    >
-                      {taxModeLabel(tm)}
-                    </button>
-                  ))}
-                </div>
-                {(() => {
-                  const previewPrice =
-                    itemPrice.trim() !== ''
-                      ? parseCurrencyInput(itemPrice)
-                      : editingItem?.sell_price || 0;
-                  const est = calculateEstimatedBuyerPrice(previewPrice, itemTaxMode, state.settings);
-                  return (
-                    <div className="flex items-center justify-between text-[11px] text-[#565E59] tabular-nums">
-                      <span>Estimasi Harga Pembeli: {est.note}</span>
-                      <strong className="text-[#141715]">{formatRupiah(est.buyerPrice)}</strong>
-                    </div>
-                  );
-                })()}
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block font-semibold mb-1">Stok Awal</label>
                   <input
                     type="number"
-                    inputMode="numeric"
                     value={itemStock}
                     onChange={(e) => setItemStock(e.target.value)}
-                    placeholder="0"
+                    placeholder={editingItem ? String(editingItem.stock) : '0'}
                     className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
                   />
-                  {editingItem && (
-                    <span className="text-[11px] text-[#565E59]">Saat ini: {editingItem.stock}</span>
-                  )}
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1">Min. Stok</label>
+                  <label className="block font-semibold mb-1">Min Stok</label>
                   <input
                     type="number"
-                    inputMode="numeric"
                     value={itemMinStock}
                     onChange={(e) => setItemMinStock(e.target.value)}
-                    placeholder="0"
+                    placeholder={editingItem ? String(editingItem.min_stock) : '0'}
                     className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
                   />
-                  {editingItem && (
-                    <span className="text-[11px] text-[#565E59]">
-                      Saat ini: {editingItem.min_stock}
-                    </span>
-                  )}
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Satuan</label>
+                  <input
+                    value={itemUnit}
+                    onChange={(e) => setItemUnit(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Status Pajak</label>
+                  <select
+                    value={itemTaxMode}
+                    onChange={(e) => setItemTaxMode(e.target.value as TaxMode)}
+                    className="w-full h-10 px-2.5 rounded-xl border border-[#D4D8D1] bg-white"
+                  >
+                    <option value="exempt">{taxModeLabel('exempt')}</option>
+                    <option value="include">{taxModeLabel('include')}</option>
+                    <option value="exclude">{taxModeLabel('exclude')}</option>
+                  </select>
                 </div>
               </div>
             </div>
@@ -2238,38 +1703,31 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
             onSubmit={(e) => {
               e.preventDefault();
               if (!catName.trim()) return;
-              const slug = (catSlug.trim() || catName.trim())
-                .toLowerCase()
-                .replace(/[^a-z0-9]+/g, '-');
+              const slug = (catSlug.trim() || catName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_'));
               handlers.onSaveCategory({ id: editingCat?.id, name: catName.trim(), slug });
               setCatModalOpen(false);
-              flash('Kategori tersimpan.');
+              flash('Kategori disimpan.');
             }}
-            className="bg-white w-full max-w-sm rounded-2xl border border-[#E4E6E2] p-5 space-y-3"
+            className="bg-white w-full max-w-sm rounded-2xl border border-[#E4E6E2] p-5 space-y-3 text-[13px]"
           >
-            <h3 className="font-bold text-[16px]">
-              {editingCat ? 'Edit Kategori' : 'Tambah Kategori'}
-            </h3>
-            <div className="text-[13px] space-y-2.5">
-              <div>
-                <label className="block font-semibold mb-1">Nama Kategori</label>
-                <input
-                  required
-                  value={catName}
-                  onChange={(e) => setCatName(e.target.value)}
-                  placeholder="misal: snack"
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Slug (opsional)</label>
-                <input
-                  value={catSlug}
-                  onChange={(e) => setCatSlug(e.target.value)}
-                  placeholder="otomatis dari nama"
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                />
-              </div>
+            <h3 className="font-bold text-[16px]">{editingCat ? 'Edit Kategori' : '+ Kategori Baru'}</h3>
+            <div>
+              <label className="block font-semibold mb-1">Nama Kategori</label>
+              <input
+                required
+                value={catName}
+                onChange={(e) => setCatName(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Slug (opsional)</label>
+              <input
+                value={catSlug}
+                onChange={(e) => setCatSlug(e.target.value)}
+                placeholder="otomatis dari nama"
+                className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+              />
             </div>
             <div className="flex gap-2 pt-2">
               <button
@@ -2299,16 +1757,16 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               handlers.onAddIngredient({
                 name: ingName.trim(),
                 unit: ingUnit.trim() || 'g',
-                stock: parseNumericInput(ingStock),
-                min_stock: parseNumericInput(ingMinStock),
-                avg_cost_per_unit: parseCurrencyInput(ingCost),
+                stock: Math.max(0, parseNumericInput(ingStock)),
+                min_stock: Math.max(0, parseNumericInput(ingMinStock)),
+                avg_cost_per_unit: Math.max(0, parseCurrencyInput(ingCost)),
               });
               setIngModalOpen(false);
               flash('Bahan baku ditambahkan.');
             }}
             className="bg-white w-full max-w-sm rounded-2xl border border-[#E4E6E2] p-5 space-y-3 text-[13px]"
           >
-            <h3 className="font-bold text-[16px]">Tambah Bahan Baku</h3>
+            <h3 className="font-bold text-[16px]">+ Tambah Bahan Baku</h3>
             <div>
               <label className="block font-semibold mb-1">Nama Bahan</label>
               <input
@@ -2318,9 +1776,9 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block font-semibold mb-1">Satuan</label>
+                <label className="block font-semibold mb-1">Satuan Dasar</label>
                 <input
                   value={ingUnit}
                   onChange={(e) => setIngUnit(e.target.value)}
@@ -2329,23 +1787,9 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 />
               </div>
               <div>
-                <label className="block font-semibold mb-1">Harga / Satuan</label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={ingCost}
-                  onChange={(e) => setIngCost(formatThousandsInput(e.target.value))}
-                  placeholder="0"
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
                 <label className="block font-semibold mb-1">Stok Awal</label>
                 <input
                   type="number"
-                  inputMode="decimal"
                   value={ingStock}
                   onChange={(e) => setIngStock(e.target.value)}
                   placeholder="0"
@@ -2353,12 +1797,22 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 />
               </div>
               <div>
-                <label className="block font-semibold mb-1">Min. Stok</label>
+                <label className="block font-semibold mb-1">Min Stok</label>
                 <input
                   type="number"
-                  inputMode="decimal"
                   value={ingMinStock}
                   onChange={(e) => setIngMinStock(e.target.value)}
+                  placeholder="0"
+                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">HPP / Satuan (Rp)</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={ingCost}
+                  onChange={(e) => setIngCost(formatThousandsInput(e.target.value))}
                   placeholder="0"
                   className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
                 />
@@ -2383,266 +1837,230 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
         </div>
       )}
 
-      {restockTarget && (() => {
-        const activeUnit = restockUnit || restockTarget.unit;
-        const convFactor =
-          parseNumericInput(restockConv) ||
-          getDefaultConversionFactor(activeUnit, restockTarget.unit);
-        const unitOptions = getPurchaseUnitOptions(restockTarget.unit);
-        const qn = parseNumericInput(restockQty);
-        const un = parseCurrencyInput(restockUnitPrice);
-        const preview = calculatePurchasePreview({
-          oldStock: restockTarget.oldQty,
-          oldAvgCost: restockTarget.oldAvgCost,
-          oldUnitCost: restockTarget.oldUnitCost,
-          inputQty: qn,
-          inputUnitPrice: un,
-          conversionFactor: convFactor,
-          costMethod: restockCostMethod,
-        });
-        const showConversion =
-          activeUnit.toLowerCase() !== restockTarget.unit.toLowerCase() || convFactor !== 1;
-        return (
-          <div className="fixed inset-0 z-[70] bg-black/45 flex items-center justify-center p-4">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (qn <= 0 || un <= 0) return;
-                if (restockTarget.type === 'ingredient') {
-                  handlers.onRestockIngredient(
-                    restockTarget.id,
-                    qn,
-                    un,
-                    restockNote,
-                    restockCostMethod,
-                    activeUnit,
-                    convFactor
-                  );
-                } else {
-                  handlers.onRestockFinishedItem(
-                    restockTarget.id,
-                    qn,
-                    un,
-                    restockNote,
-                    restockCostMethod,
-                    activeUnit,
-                    convFactor
-                  );
-                }
-                setRestockTarget(null);
-                flash('Restok tersimpan & HPP diperbarui sesuai metode pilihan.');
-              }}
-              className="bg-white w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl border border-[#E4E6E2] p-5 space-y-3 text-[13px]"
-            >
-              <h3 className="font-bold text-[16px]">Restok · {restockTarget.name}</h3>
-              <div className="text-[12px] text-[#565E59] tabular-nums">
-                Stok saat ini:{' '}
-                <strong>
-                  {restockTarget.oldQty} {restockTarget.unit}
-                </strong>{' '}
-                · HPP aktif:{' '}
-                <strong>
-                  {formatRupiah(restockTarget.oldAvgCost)}/{restockTarget.unit}
-                </strong>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block font-semibold mb-1">
-                    Harga Lama (Rp/{restockTarget.unit})
-                  </label>
-                  <input
-                    readOnly
-                    tabIndex={-1}
-                    value={formatThousandsInput(String(Math.round(restockTarget.oldUnitCost)))}
-                    className="w-full h-10 px-3 rounded-xl border border-[#E4E6E2] bg-[#F6F7F5] text-[#565E59] tabular-nums cursor-default"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">
-                    Harga Baru / {activeUnit} (Rp)
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    inputMode="numeric"
-                    value={restockUnitPrice}
-                    onChange={(e) => setRestockUnitPrice(formatThousandsInput(e.target.value))}
-                    placeholder="0"
-                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] font-semibold tabular-nums"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="block font-semibold mb-1">Jumlah</label>
-                  <input
-                    required
-                    type="number"
-                    step="any"
-                    inputMode="decimal"
-                    value={restockQty}
-                    onChange={(e) => setRestockQty(e.target.value)}
-                    placeholder="0"
-                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Satuan Beli</label>
-                  <select
-                    value={activeUnit}
-                    onChange={(e) => {
-                      const nextU = e.target.value;
-                      setRestockUnit(nextU);
-                      setRestockConv(String(getDefaultConversionFactor(nextU, restockTarget.unit)));
-                    }}
-                    className="w-full h-10 px-2 rounded-xl border border-[#D4D8D1] bg-white font-medium"
-                  >
-                    {unitOptions.map((u) => (
-                      <option key={u} value={u}>
-                        {u}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Metode HPP</label>
-                  <select
-                    value={restockCostMethod}
-                    onChange={(e) => setRestockCostMethod(e.target.value as CostMethod)}
-                    className="w-full h-10 px-2 rounded-xl border border-[#D4D8D1] bg-white text-[12px] font-medium"
-                  >
-                    <option value="latest">Harga Baru</option>
-                    <option value="average">Moving Avg</option>
-                  </select>
-                </div>
-              </div>
-              {showConversion && (
-                <div className="p-2.5 rounded-xl bg-[#FAFBFA] border border-[#E4E6E2] flex items-center justify-between gap-2 text-[12px]">
-                  <span className="text-[#565E59]">Konversi opsional: 1 {activeUnit} =</span>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      step="any"
-                      inputMode="decimal"
-                      value={restockConv}
-                      onChange={(e) => setRestockConv(e.target.value)}
-                      className="w-20 h-8 px-2 text-right rounded-lg border border-[#D4D8D1] bg-white tabular-nums font-semibold"
-                    />
-                    <span className="font-semibold text-[#141715]">{restockTarget.unit}</span>
-                  </div>
-                </div>
-              )}
-              <div className="p-3.5 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] tabular-nums space-y-1.5">
-                <div className="flex justify-between">
-                  <span className="text-[#565E59]">Total Harga Otomatis</span>
-                  <span className="font-bold text-accent text-[14px]">
-                    {formatRupiah(preview.totalCost)}
-                  </span>
-                </div>
-                {showConversion && qn > 0 && (
-                  <div className="flex justify-between text-[12px]">
-                    <span className="text-[#565E59]">Stok Masuk (Konversi)</span>
-                    <span className="font-semibold text-[#141715]">
-                      +{Number(preview.baseQtyAdded.toFixed(3))} {restockTarget.unit} (
-                      {formatRupiah(preview.unitCostPerBase)}/{restockTarget.unit})
-                    </span>
-                  </div>
-                )}
-                <div className="flex justify-between text-[12px]">
-                  <span className="text-[#565E59]">
-                    Harga Lama → Harga Baru/{restockTarget.unit}
-                  </span>
-                  <span>
-                    <span className="line-through text-[#7A827D] mr-1">
-                      {formatRupiah(restockTarget.oldUnitCost)}
-                    </span>
-                    <span className="font-semibold text-[#141715]">
-                      {un > 0 ? formatRupiah(preview.unitCostPerBase) : '-'}
-                    </span>
-                  </span>
-                </div>
-                <div className="flex justify-between text-[12px] pt-1 border-t border-[#E4E6E2]">
-                  <span className="text-[#565E59]">
-                    Pratinjau HPP Baru (
-                    {restockCostMethod === 'latest' ? 'Harga Baru' : 'Moving Avg'})
-                  </span>
-                  <span className="font-bold text-[#141715]">
-                    {formatRupiah(preview.nextEffectiveHpp)}/{restockTarget.unit}
-                    {qn > 0 && un > 0 && preview.diffHpp !== 0 && (
-                      <span
-                        className={`ml-1 text-[11px] font-semibold ${
-                          preview.diffHpp > 0 ? 'text-[#991B1B]' : 'text-[#166534]'
-                        }`}
-                      >
-                        ({preview.diffHpp > 0 ? '+' : ''}
-                        {formatRupiah(preview.diffHpp)})
-                      </span>
-                    )}
-                  </span>
-                </div>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Catatan / Riwayat (opsional)</label>
-                <input
-                  value={restockNote}
-                  onChange={(e) => setRestockNote(e.target.value)}
-                  placeholder="Nama supplier / no. nota"
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                />
-              </div>
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setRestockTarget(null)}
-                  className="flex-1 min-h-[40px] rounded-xl border border-[#D4D8D1] font-semibold"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 min-h-[40px] rounded-xl bg-accent text-white font-bold"
-                >
-                  Simpan Restok
-                </button>
-              </div>
-            </form>
-          </div>
-        );
-      })()}
-
-      {minStockTarget && (
-        <div className="fixed inset-0 z-[70] bg-black/45 flex items-center justify-center p-4">
+      {adjustTarget && (
+        <div className="fixed inset-0 z-[70] bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const val = parseNumericInput(minStockInput);
-              if (minStockTarget.type === 'ingredient') {
-                handlers.onUpdateIngredientMinStock(minStockTarget.id, val);
-              } else {
-                handlers.onUpdateItemMinStock(minStockTarget.id, val);
+              const amount = parseNumericInput(adjustAmount);
+              const reason = adjustReason.trim();
+              if (!adjustName.trim()) {
+                setAdjustError('Nama bahan wajib diisi.');
+                return;
               }
-              setMinStockTarget(null);
-              flash('Batas stok minimum diperbarui.');
+              if (Number.isNaN(amount) || amount < 0) {
+                setAdjustError('Jumlah koreksi tidak valid.');
+                return;
+              }
+              if (adjustMode !== 'set' && amount <= 0) {
+                setAdjustError('Masukkan jumlah lebih dari 0 untuk tambah/kurang stok.');
+                return;
+              }
+              if (!reason) {
+                setAdjustError('Alasan koreksi wajib diisi untuk audit stok.');
+                return;
+              }
+              const nextStock =
+                adjustMode === 'add'
+                  ? adjustTarget.stock + amount
+                  : adjustMode === 'subtract'
+                    ? Math.max(0, adjustTarget.stock - amount)
+                    : Math.max(0, amount);
+              const deltaQty = nextStock - adjustTarget.stock;
+              const nextMinStock = Math.max(0, parseNumericInput(adjustMinStock));
+              const nextCost = Math.max(0, parseCurrencyInput(adjustCost));
+
+              if (handlers.onAdjustIngredient) {
+                handlers.onAdjustIngredient({
+                  id: adjustTarget.id,
+                  mode: adjustMode,
+                  deltaQty,
+                  nextStock,
+                  name: adjustName.trim(),
+                  sku: adjustSku.trim(),
+                  unit: adjustUnit.trim() || adjustTarget.unit,
+                  min_stock: nextMinStock,
+                  avg_cost_per_unit: nextCost,
+                  reason,
+                });
+              } else {
+                if (deltaQty !== 0) {
+                  handlers.onRestockIngredient(
+                    adjustTarget.id,
+                    deltaQty,
+                    nextCost,
+                    `Koreksi (${adjustMode}): ${reason}`,
+                    state.settings.costMethod,
+                    adjustTarget.unit,
+                    1
+                  );
+                }
+                handlers.onUpdateIngredientMinStock(adjustTarget.id, nextMinStock);
+              }
+
+              setAdjustTarget(null);
+              flash(`Stok ${adjustName.trim()} diperbarui menjadi ${nextStock} ${adjustUnit || adjustTarget.unit}.`);
             }}
-            className="bg-white w-full max-w-xs rounded-2xl border border-[#E4E6E2] p-5 space-y-3 text-[13px]"
+            className="bg-white w-full sm:max-w-md max-h-[92vh] rounded-t-2xl sm:rounded-2xl border border-[#E4E6E2] flex flex-col overflow-hidden text-[13px]"
           >
-            <h3 className="font-bold text-[15px]">Ubah Min. Stok · {minStockTarget.name}</h3>
-            <div className="text-[12px] text-[#565E59]">
-              Saat ini: {minStockTarget.current} {minStockTarget.unit}
+            <div className="px-5 py-4 border-b border-[#E4E6E2] flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-[16px]">Koreksi &amp; Edit Stok Bahan</h3>
+                <p className="text-[11px] text-[#565E59]">
+                  Stok saat ini: <strong>{adjustTarget.stock} {adjustTarget.unit}</strong>
+                </p>
+              </div>
+              <button type="button" onClick={() => setAdjustTarget(null)}>
+                <X className="w-4 h-4 text-[#565E59]" />
+              </button>
             </div>
-            <input
-              required
-              type="number"
-              inputMode="decimal"
-              value={minStockInput}
-              onChange={(e) => setMinStockInput(e.target.value)}
-              placeholder="0"
-              className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
-            />
-            <div className="flex gap-2">
+            <div className="p-5 overflow-y-auto space-y-3">
+              <div className="grid grid-cols-3 gap-1.5 bg-[#F6F7F5] p-1 rounded-xl border border-[#E4E6E2]">
+                {(
+                  [
+                    { id: 'add', label: '+ Tambah', icon: Plus },
+                    { id: 'subtract', label: '- Kurangi', icon: Minus },
+                    { id: 'set', label: 'Set Stok', icon: SlidersHorizontal },
+                  ] as const
+                ).map((m) => {
+                  const Icon = m.icon;
+                  const active = adjustMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setAdjustMode(m.id);
+                        setAdjustAmount(m.id === 'set' ? String(adjustTarget.stock) : '');
+                        setAdjustError('');
+                      }}
+                      className={`min-h-[36px] rounded-lg text-[12px] font-bold flex items-center justify-center gap-1 ${
+                        active ? 'bg-[#1B4332] text-white' : 'text-[#565E59] hover:bg-white'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{m.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">
+                  {adjustMode === 'add'
+                    ? `Jumlah Ditambahkan (${adjustTarget.unit})`
+                    : adjustMode === 'subtract'
+                      ? `Jumlah Dikurangi (${adjustTarget.unit})`
+                      : `Stok Fisik Baru (${adjustTarget.unit})`}
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  required
+                  value={adjustAmount}
+                  onChange={(e) => {
+                    setAdjustAmount(e.target.value);
+                    setAdjustError('');
+                  }}
+                  placeholder="0"
+                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums font-bold"
+                />
+                {adjustMode === 'subtract' &&
+                  adjustTarget.stock - Math.max(0, parseNumericInput(adjustAmount)) < 0 && (
+                    <p className="text-[11px] text-[#92400E] mt-1">
+                      Stok akan dibatasi minimal 0 (tidak minus).
+                    </p>
+                  )}
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] flex items-center justify-between tabular-nums">
+                <span className="text-[#565E59]">Estimasi Stok Setelah Koreksi</span>
+                <span className="font-bold text-[#1B4332]">
+                  {adjustMode === 'add'
+                    ? adjustTarget.stock + Math.max(0, parseNumericInput(adjustAmount))
+                    : adjustMode === 'subtract'
+                      ? Math.max(0, adjustTarget.stock - Math.max(0, parseNumericInput(adjustAmount)))
+                      : Math.max(0, parseNumericInput(adjustAmount))}{' '}
+                  {adjustUnit || adjustTarget.unit}
+                </span>
+              </div>
+
+              <div>
+                <label className="block font-semibold mb-1">Alasan Koreksi (Wajib)</label>
+                <input
+                  required
+                  value={adjustReason}
+                  onChange={(e) => {
+                    setAdjustReason(e.target.value);
+                    setAdjustError('');
+                  }}
+                  placeholder="Contoh: Tumpah saat produksi, selisih opname, salah input"
+                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-[#E4E6E2] grid grid-cols-2 gap-2">
+                <div className="col-span-2 text-[11px] font-bold uppercase tracking-wider text-[#565E59]">
+                  Detail Master Bahan (Opsional)
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-[11px] font-semibold mb-1">Nama Bahan</label>
+                  <input
+                    value={adjustName}
+                    onChange={(e) => setAdjustName(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-lg border border-[#D4D8D1]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">SKU</label>
+                  <input
+                    value={adjustSku}
+                    onChange={(e) => setAdjustSku(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-lg border border-[#D4D8D1]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Satuan</label>
+                  <input
+                    value={adjustUnit}
+                    onChange={(e) => setAdjustUnit(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-lg border border-[#D4D8D1]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">Min Stok</label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={adjustMinStock}
+                    onChange={(e) => setAdjustMinStock(e.target.value)}
+                    className="w-full h-9 px-2.5 rounded-lg border border-[#D4D8D1] tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold mb-1">HPP / Satuan (Rp)</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={adjustCost}
+                    onChange={(e) => setAdjustCost(formatThousandsInput(e.target.value))}
+                    className="w-full h-9 px-2.5 rounded-lg border border-[#D4D8D1] tabular-nums"
+                  />
+                </div>
+              </div>
+
+              {adjustError && (
+                <div className="p-2.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-[12px] font-semibold">
+                  {adjustError}
+                </div>
+              )}
+            </div>
+            <div className="px-5 py-3.5 border-t border-[#E4E6E2] flex gap-2">
               <button
                 type="button"
-                onClick={() => setMinStockTarget(null)}
+                onClick={() => setAdjustTarget(null)}
                 className="flex-1 min-h-[40px] rounded-xl border border-[#D4D8D1] font-semibold"
               >
                 Batal
@@ -2650,6 +2068,203 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
               <button
                 type="submit"
                 className="flex-1 min-h-[40px] rounded-xl bg-[#1B4332] text-white font-bold"
+              >
+                Simpan Koreksi
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {restockTarget && (
+        <div className="fixed inset-0 z-[70] bg-black/45 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const qty = parseNumericInput(restockQty);
+              if (qty <= 0) return;
+              const conv = Math.max(0.0001, parseNumericInput(restockConv) || 1);
+              const unitPrice = parseCurrencyInput(restockUnitPrice);
+              const baseCost = unitPrice > 0 ? unitPrice / conv : restockTarget.oldAvgCost;
+              if (restockTarget.type === 'ingredient') {
+                handlers.onRestockIngredient(
+                  restockTarget.id,
+                  qty,
+                  baseCost,
+                  restockNote.trim() || undefined,
+                  restockCostMethod,
+                  restockUnit || restockTarget.unit,
+                  conv
+                );
+              } else {
+                handlers.onRestockFinishedItem(
+                  restockTarget.id,
+                  qty,
+                  baseCost,
+                  restockNote.trim() || undefined,
+                  restockCostMethod,
+                  restockUnit || restockTarget.unit,
+                  conv
+                );
+              }
+              setRestockTarget(null);
+              flash('Restok berhasil dicatat.');
+            }}
+            className="bg-white w-full max-w-md rounded-2xl border border-[#E4E6E2] p-5 space-y-3 text-[13px]"
+          >
+            <h3 className="font-bold text-[16px]">Restok — {restockTarget.name}</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block font-semibold mb-1">Jumlah Beli</label>
+                <input
+                  type="number"
+                  step="any"
+                  required
+                  value={restockQty}
+                  onChange={(e) => setRestockQty(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Satuan Beli</label>
+                <select
+                  value={restockUnit}
+                  onChange={(e) => {
+                    const u = e.target.value;
+                    setRestockUnit(u);
+                    setRestockConv(String(getDefaultConversionFactor(restockTarget.unit, u)));
+                  }}
+                  className="w-full h-10 px-2.5 rounded-xl border border-[#D4D8D1] bg-white"
+                >
+                  {getPurchaseUnitOptions(restockTarget.unit).map((opt) => (
+                    <option key={opt.unit} value={opt.unit}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Konversi ke {restockTarget.unit}</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={restockConv}
+                  onChange={(e) => setRestockConv(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Harga / Satuan Beli (Rp)</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={restockUnitPrice}
+                  onChange={(e) => setRestockUnitPrice(formatThousandsInput(e.target.value))}
+                  placeholder="0"
+                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Metode HPP</label>
+              <select
+                value={restockCostMethod}
+                onChange={(e) => setRestockCostMethod(e.target.value as CostMethod)}
+                className="w-full h-10 px-2.5 rounded-xl border border-[#D4D8D1] bg-white"
+              >
+                <option value="average">Rata-rata Tertimbang (Average)</option>
+                <option value="last">Harga Beli Terakhir (Last)</option>
+              </select>
+            </div>
+            {(() => {
+              const prev = calculatePurchasePreview({
+                oldQty: restockTarget.oldQty,
+                oldAvgCost: restockTarget.oldAvgCost,
+                oldUnitCost: restockTarget.oldUnitCost,
+                buyQty: parseNumericInput(restockQty),
+                conversionFactor: Math.max(0.0001, parseNumericInput(restockConv) || 1),
+                buyPricePerUnit: parseCurrencyInput(restockUnitPrice),
+                costMethod: restockCostMethod,
+              });
+              return (
+                <div className="p-3 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] text-[12px] space-y-1 tabular-nums">
+                  <div className="flex justify-between">
+                    <span>Masuk stok dasar:</span>
+                    <strong>+{prev.addedBaseQty} {restockTarget.unit}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Total belanja:</span>
+                    <strong>{formatRupiah(prev.totalPurchaseCost)}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>HPP baru / {restockTarget.unit}:</span>
+                    <strong className="text-[#1B4332]">{formatRupiah(prev.newAvgCost)}</strong>
+                  </div>
+                </div>
+              );
+            })()}
+            <div>
+              <label className="block font-semibold mb-1">Catatan (opsional)</label>
+              <input
+                value={restockNote}
+                onChange={(e) => setRestockNote(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+              />
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRestockTarget(null)}
+                className="flex-1 min-h-[40px] rounded-xl border border-[#D4D8D1] font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="flex-1 min-h-[40px] rounded-xl bg-[#1B4332] text-white font-bold"
+              >
+                Simpan Restok
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {minStockTarget && (
+        <div className="fixed inset-0 z-[70] bg-black/45 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const val = Math.max(0, parseNumericInput(minStockInput));
+              if (minStockTarget.type === 'ingredient') {
+                handlers.onUpdateIngredientMinStock(minStockTarget.id, val);
+              } else {
+                handlers.onUpdateItemMinStock(minStockTarget.id, val);
+              }
+              setMinStockTarget(null);
+              flash('Batas minimum stok diperbarui.');
+            }}
+            className="bg-white w-full max-w-xs rounded-2xl border border-[#E4E6E2] p-5 space-y-3 text-[13px]"
+          >
+            <h3 className="font-bold text-[15px]">Min Stok — {minStockTarget.name}</h3>
+            <input
+              type="number"
+              step="any"
+              value={minStockInput}
+              onChange={(e) => setMinStockInput(e.target.value)}
+              className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setMinStockTarget(null)}
+                className="flex-1 min-h-[38px] rounded-xl border border-[#D4D8D1] font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="flex-1 min-h-[38px] rounded-xl bg-[#1B4332] text-white font-bold"
               >
                 Simpan
               </button>
@@ -2782,7 +2397,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                         { ingredientId: uniqueIngredients[0]?.id || '', qty: '' },
                       ])
                     }
-                    className="text-[12px] font-semibold text-[#1B4332]"
+                    className="text-[12px] font-semibold text-[#1B4332] cursor-pointer"
                   >
                     + Tambah Baris
                   </button>
@@ -2792,23 +2407,15 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                     const ing = state.ingredients.find((i) => i.id === line.ingredientId);
                     return (
                       <div key={idx} className="flex items-center gap-2">
-                        <select
-                          value={line.ingredientId}
-                          onChange={(e) =>
+                        <RecipeIngredientSearchBox
+                          ingredients={uniqueIngredients}
+                          selectedId={line.ingredientId}
+                          onSelect={(ingredientId) =>
                             setRecLines((prev) =>
-                              prev.map((l, i) =>
-                                i === idx ? { ...l, ingredientId: e.target.value } : l
-                              )
+                              prev.map((l, i) => (i === idx ? { ...l, ingredientId } : l))
                             )
                           }
-                          className="flex-1 h-10 px-2 rounded-xl border border-[#D4D8D1] bg-white text-[12px]"
-                        >
-                          {uniqueIngredients.map((ig) => (
-                            <option key={ig.id} value={ig.id}>
-                              {ig.name} ({ig.unit})
-                            </option>
-                          ))}
-                        </select>
+                        />
                         <input
                           type="number"
                           inputMode="decimal"
@@ -2825,7 +2432,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                         <button
                           type="button"
                           onClick={() => setRecLines((prev) => prev.filter((_, i) => i !== idx))}
-                          className="text-[#991B1B] p-1"
+                          className="text-[#991B1B] p-1 cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -2863,58 +2470,42 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const qty = parseNumericInput(produceQty);
-              if (qty <= 0) return;
-              const res = handlers.onProduceBatch(produceTarget.id, qty, produceNote);
+              const qty = Math.max(1, Math.floor(parseNumericInput(produceQty)));
+              const res = handlers.onProduceBatch(produceTarget.id, qty, produceNote.trim() || undefined);
               if (!res.ok) {
-                setProduceError(res.error || 'Stok bahan baku tidak mencukupi.');
+                setProduceError(res.error || 'Stok bahan tidak mencukupi.');
                 return;
               }
               setProduceTarget(null);
-              flash(`Berhasil produksi ${qty} ${produceTarget.unit} ${produceTarget.name}.`);
+              flash(`Batch ${qty} ${produceTarget.unit} diproduksi.`);
             }}
             className="bg-white w-full max-w-sm rounded-2xl border border-[#E4E6E2] p-5 space-y-3 text-[13px]"
           >
-            <h3 className="font-bold text-[16px]">Catat Produksi · {produceTarget.name}</h3>
-            <p className="text-[12px] text-[#565E59]">
-              Stok bahan baku otomatis terpotong sesuai resep, dan batch siap jual bertambah.
-            </p>
-            {produceError && (
-              <div className="px-3 py-2 rounded-xl bg-[#FEF2F2] text-[#991B1B] text-[12px] font-medium">
-                {produceError}
-              </div>
-            )}
+            <h3 className="font-bold text-[16px]">Produksi Batch — {produceTarget.name}</h3>
             <div>
-              <label className="block font-semibold mb-1">
-                Jumlah Produksi ({produceTarget.unit})
-              </label>
+              <label className="block font-semibold mb-1">Jumlah Porsi ({produceTarget.unit})</label>
               <input
-                required
                 type="number"
-                inputMode="numeric"
+                min={1}
+                required
                 value={produceQty}
                 onChange={(e) => {
                   setProduceQty(e.target.value);
                   setProduceError('');
                 }}
-                placeholder="0"
                 className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
               />
-              <span className="text-[11px] text-[#565E59] tabular-nums">
-                Maksimal dari bahan saat ini:{' '}
-                {calculateRawPortions(produceTarget, state.ingredients)} {produceTarget.unit}
-              </span>
             </div>
             <div>
-              <label className="block font-semibold mb-1">Catatan (opsional)</label>
+              <label className="block font-semibold mb-1">Catatan</label>
               <input
                 value={produceNote}
                 onChange={(e) => setProduceNote(e.target.value)}
-                placeholder="Batch pagi"
                 className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
               />
             </div>
-            <div className="flex gap-2 pt-1">
+            {produceError && <div className="text-[#991B1B] text-[12px] font-semibold">{produceError}</div>}
+            <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => setProduceTarget(null)}
@@ -2926,7 +2517,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 type="submit"
                 className="flex-1 min-h-[40px] rounded-xl bg-[#1B4332] text-white font-bold"
               >
-                Proses Produksi
+                Proses Batch
               </button>
             </div>
           </form>
@@ -2939,35 +2530,34 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
             onSubmit={(e) => {
               e.preventDefault();
               if (!bndName.trim()) return;
-              const comps = bndLines
-                .map((l) => ({ itemId: l.itemId, qty: Math.floor(parseNumericInput(l.qty)) }))
+              const bundle_items = bndLines
+                .map((l) => ({ itemId: l.itemId, qty: Math.max(1, parseNumericInput(l.qty)) }))
                 .filter((l) => l.itemId && l.qty > 0);
-              if (comps.length === 0) return;
+              if (bundle_items.length === 0) return;
+              const pct = parseNumericInput(bndDiscountPct);
+              const fixedPrice =
+                bndFixedPrice.trim() !== ''
+                  ? parseCurrencyInput(bndFixedPrice)
+                  : Math.round(bndNormalTotal * (1 - pct / 100));
               handlers.onSaveBundleItem({
                 id: editingBundle?.id,
                 name: bndName.trim(),
                 category: bndCategory,
                 station: bndStation,
                 pricingMode: bndMode,
-                fixedPrice:
-                  bndFixedPrice.trim() !== ''
-                    ? parseCurrencyInput(bndFixedPrice)
-                    : editingBundle?.sell_price || bndNormalTotal,
-                discountPct:
-                  bndDiscountPct.trim() !== ''
-                    ? parseNumericInput(bndDiscountPct)
-                    : editingBundle?.bundle_discount_pct || 0,
-                bundle_items: comps,
+                fixedPrice,
+                discountPct: pct,
+                bundle_items,
                 imageUrl: bndImageUrl.trim() || undefined,
               });
               setBundleModalOpen(false);
-              flash(editingBundle ? 'Bundling diperbarui.' : 'Bundling menu ditambahkan.');
+              flash('Paket bundling disimpan.');
             }}
             className="bg-white w-full sm:max-w-lg max-h-[92vh] rounded-t-2xl sm:rounded-2xl border border-[#E4E6E2] flex flex-col overflow-hidden"
           >
             <div className="px-5 py-4 border-b border-[#E4E6E2] flex items-center justify-between">
               <h3 className="font-bold text-[16px]">
-                {editingBundle ? 'Edit Bundling Menu' : '+ Bundling Menu'}
+                {editingBundle ? 'Edit Paket Bundling' : '+ Paket Bundling'}
               </h3>
               <button type="button" onClick={() => setBundleModalOpen(false)}>
                 <X className="w-4 h-4 text-[#565E59]" />
@@ -2982,7 +2572,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 onChange={setBndImageUrl}
               />
               <div>
-                <label className="block font-semibold mb-1">Nama Paket Bundling</label>
+                <label className="block font-semibold mb-1">Nama Paket</label>
                 <input
                   required
                   value={bndName}
@@ -2990,165 +2580,102 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-semibold mb-1">Kategori</label>
+                  <label className="block font-semibold mb-1">Mode Harga</label>
                   <select
-                    value={bndCategory}
-                    onChange={(e) => setBndCategory(e.target.value)}
-                    className="w-full h-10 px-2 rounded-xl border border-[#D4D8D1] bg-white"
+                    value={bndMode}
+                    onChange={(e) => setBndMode(e.target.value as 'fixed' | 'discount_pct')}
+                    className="w-full h-10 px-2.5 rounded-xl border border-[#D4D8D1] bg-white"
                   >
-                    {state.categories.map((c) => (
-                      <option key={c.id} value={c.slug}>
-                        {c.name}
-                      </option>
-                    ))}
+                    <option value="discount_pct">Diskon % dari Normal</option>
+                    <option value="fixed">Harga Paket Tetap (Rp)</option>
                   </select>
                 </div>
-                <div>
-                  <label className="block font-semibold mb-1">Stasiun Utama</label>
-                  <select
-                    value={bndStation}
-                    onChange={(e) => setBndStation(e.target.value as 'kitchen' | 'bar')}
-                    className="w-full h-10 px-2 rounded-xl border border-[#D4D8D1] bg-white"
-                  >
-                    <option value="kitchen">Dapur</option>
-                    <option value="bar">Bar</option>
-                  </select>
-                </div>
+                {bndMode === 'fixed' ? (
+                  <div>
+                    <label className="block font-semibold mb-1">Harga Paket (Rp)</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={bndFixedPrice}
+                      onChange={(e) => setBndFixedPrice(formatThousandsInput(e.target.value))}
+                      placeholder={formatRupiah(bndNormalTotal)}
+                      className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block font-semibold mb-1">Diskon (%)</label>
+                    <input
+                      type="number"
+                      value={bndDiscountPct}
+                      onChange={(e) => setBndDiscountPct(e.target.value)}
+                      placeholder="0"
+                      className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
+                    />
+                  </div>
+                )}
               </div>
-              <div className="pt-2 border-t border-[#E4E6E2]">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-bold">Isi Paket (Barang Jadi / Racikan)</span>
+              <div className="space-y-2 pt-2 border-t border-[#E4E6E2]">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold">Isi Paket</span>
                   <button
                     type="button"
                     onClick={() =>
-                      setBndLines((prev) => [
-                        ...prev,
-                        { itemId: nonBundleItems[0]?.id || '', qty: '1' },
-                      ])
+                      setBndLines((prev) => [...prev, { itemId: nonBundleItems[0]?.id || '', qty: '1' }])
                     }
                     className="text-[12px] font-semibold text-[#1B4332]"
                   >
                     + Tambah Item
                   </button>
                 </div>
-                <div className="space-y-2">
-                  {bndLines.map((line, idx) => (
-                    <div key={idx} className="flex items-center gap-2">
-                      <select
-                        value={line.itemId}
-                        onChange={(e) =>
-                          setBndLines((prev) =>
-                            prev.map((l, i) => (i === idx ? { ...l, itemId: e.target.value } : l))
-                          )
-                        }
-                        className="flex-1 h-10 px-2 rounded-xl border border-[#D4D8D1] bg-white text-[12px]"
-                      >
-                        {nonBundleItems.map((it) => (
-                          <option key={it.id} value={it.id}>
-                            {it.name} ({formatRupiah(it.sell_price)})
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min={1}
-                        value={line.qty}
-                        onChange={(e) =>
-                          setBndLines((prev) =>
-                            prev.map((l, i) => (i === idx ? { ...l, qty: e.target.value } : l))
-                          )
-                        }
-                        placeholder="0"
-                        className="w-16 h-10 px-2 text-right rounded-xl border border-[#D4D8D1] tabular-nums"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setBndLines((prev) => prev.filter((_, i) => i !== idx))}
-                        className="text-[#991B1B] p-1"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                {bndLines.map((l, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <select
+                      value={l.itemId}
+                      onChange={(e) =>
+                        setBndLines((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, itemId: e.target.value } : row))
+                        )
+                      }
+                      className="flex-1 h-10 px-2 rounded-xl border border-[#D4D8D1] bg-white"
+                    >
+                      {nonBundleItems.map((it) => (
+                        <option key={it.id} value={it.id}>
+                          {it.name} ({formatRupiah(it.sell_price)})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      value={l.qty}
+                      onChange={(e) =>
+                        setBndLines((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, qty: e.target.value } : row))
+                        )
+                      }
+                      className="w-16 h-10 px-2 text-right rounded-xl border border-[#D4D8D1] tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setBndLines((prev) => prev.filter((_, i) => i !== idx))}
+                      className="text-[#991B1B] p-1"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
               </div>
-              <div className="flex rounded-xl border border-[#E4E6E2] p-0.5 bg-[#F6F7F5]">
-                <button
-                  type="button"
-                  onClick={() => setBndMode('fixed')}
-                  className={`flex-1 py-2 text-[12px] font-semibold rounded-lg ${
-                    bndMode === 'fixed' ? 'bg-white shadow-xs text-[#141715]' : 'text-[#565E59]'
-                  }`}
-                >
-                  Harga Paket Tetap
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBndMode('discount_pct')}
-                  className={`flex-1 py-2 text-[12px] font-semibold rounded-lg ${
-                    bndMode === 'discount_pct'
-                      ? 'bg-white shadow-xs text-[#141715]'
-                      : 'text-[#565E59]'
-                  }`}
-                >
-                  Diskon % dari Normal
-                </button>
-              </div>
-              {bndMode === 'fixed' ? (
-                <div>
-                  <label className="block font-semibold mb-1">Harga Paket (Rp)</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={bndFixedPrice}
-                    onChange={(e) => setBndFixedPrice(formatThousandsInput(e.target.value))}
-                    placeholder="0"
-                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
-                  />
-                </div>
-              ) : (
-                <div>
-                  <label className="block font-semibold mb-1">Persentase Diskon (%)</label>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    value={bndDiscountPct}
-                    onChange={(e) => setBndDiscountPct(e.target.value)}
-                    placeholder="0"
-                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
-                  />
-                </div>
-              )}
-              <div className="p-3 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] tabular-nums space-y-1 text-[12px]">
+              <div className="p-3 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] text-[12px] space-y-1 tabular-nums">
                 <div className="flex justify-between">
-                  <span className="text-[#565E59]">Total Harga Eceran Normal</span>
-                  <span className="font-semibold">{formatRupiah(bndNormalTotal)}</span>
+                  <span>Total Normal:</span>
+                  <strong>{formatRupiah(bndNormalTotal)}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#565E59]">HPP Paket (jumlah HPP penyusun)</span>
-                  <span className="font-semibold">{formatRupiah(bndHppTotal)}</span>
-                </div>
-                <div className="flex justify-between text-[13px] pt-1 border-t border-[#E4E6E2]">
-                  <span className="font-bold">Harga Paket Aktif</span>
-                  <span className="font-bold text-[#1B4332]">
-                    {formatRupiah(
-                      bndMode === 'fixed'
-                        ? bndFixedPrice.trim() !== ''
-                          ? parseCurrencyInput(bndFixedPrice)
-                          : editingBundle?.sell_price || bndNormalTotal
-                        : Math.round(
-                            bndNormalTotal *
-                              (1 -
-                                (bndDiscountPct.trim() !== ''
-                                  ? parseNumericInput(bndDiscountPct)
-                                  : editingBundle?.bundle_discount_pct || 0) /
-                                  100)
-                          )
-                    )}
-                  </span>
+                  <span>Total HPP Isi:</span>
+                  <strong>{formatRupiah(bndHppTotal)}</strong>
                 </div>
               </div>
             </div>
@@ -3164,7 +2691,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 type="submit"
                 className="flex-1 min-h-[42px] rounded-xl bg-[#1B4332] text-white font-bold"
               >
-                Simpan Bundling
+                Simpan Paket
               </button>
             </div>
           </form>
@@ -3176,53 +2703,44 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!prmName.trim() || !prmCode.trim() || prmChannels.length === 0) return;
-              const pct =
-                prmPct.trim() !== ''
-                  ? Math.min(95, parseNumericInput(prmPct))
-                  : editingPromo?.discountPct || 0;
-              if (pct <= 0) return;
-              const effectiveTargetIds =
-                prmTargetMode === 'multi'
-                  ? prmTargetIds.filter(Boolean)
-                  : prmTargetMode === 'single'
-                    ? [prmTarget].filter(Boolean)
-                    : [];
-              if (prmTargetMode === 'multi' && effectiveTargetIds.length === 0) {
-                flash('Pilih minimal 1 menu untuk promo.');
-                return;
-              }
+              if (!prmName.trim() || prmChannels.length === 0) return;
+              const pct = Math.min(95, Math.max(1, parseNumericInput(prmPct) || editingPromo?.discountPct || 10));
+              const targetItemId =
+                prmTargetMode === 'all'
+                  ? 'all'
+                  : prmTargetMode === 'multi'
+                    ? prmTargetIds[0] || 'all'
+                    : prmTargetIds[0] || prmTarget || 'all';
+              const targetItemIds =
+                prmTargetMode === 'all'
+                  ? undefined
+                  : prmTargetMode === 'multi'
+                    ? prmTargetIds
+                    : [targetItemId];
               handlers.onSavePromo({
                 id: editingPromo?.id,
                 name: prmName.trim(),
-                code: prmCode.trim().toUpperCase(),
+                code: (prmCode.trim() || prmName.trim().slice(0, 8)).toUpperCase(),
                 discountPct: pct,
-                targetItemId:
-                  prmTargetMode === 'all'
-                    ? 'all'
-                    : prmTargetMode === 'single'
-                      ? prmTarget
-                      : effectiveTargetIds[0],
-                targetItemIds: prmTargetMode === 'multi' ? effectiveTargetIds : undefined,
+                targetItemId,
+                targetItemIds,
                 channels: prmChannels,
                 startDate: prmStart,
                 endDate: prmEnd,
-                active: editingPromo ? editingPromo.active : true,
+                active: editingPromo?.active ?? true,
               });
               setPromoModalOpen(false);
-              flash('Promo tersimpan.');
+              flash('Promo disimpan.');
             }}
-            className="bg-white w-full sm:max-w-md max-h-[92vh] rounded-t-2xl sm:rounded-2xl border border-[#E4E6E2] flex flex-col overflow-hidden"
+            className="bg-white w-full sm:max-w-md max-h-[92vh] rounded-t-2xl sm:rounded-2xl border border-[#E4E6E2] flex flex-col overflow-hidden text-[13px]"
           >
             <div className="px-5 py-4 border-b border-[#E4E6E2] flex items-center justify-between">
-              <h3 className="font-bold text-[16px]">
-                {editingPromo ? 'Edit Promo' : 'Tambah Promo (%)'}
-              </h3>
+              <h3 className="font-bold text-[16px]">{editingPromo ? 'Edit Promo' : '+ Buat Promo'}</h3>
               <button type="button" onClick={() => setPromoModalOpen(false)}>
                 <X className="w-4 h-4 text-[#565E59]" />
               </button>
             </div>
-            <div className="p-5 overflow-y-auto space-y-3 text-[13px]">
+            <div className="p-5 overflow-y-auto space-y-3">
               <div>
                 <label className="block font-semibold mb-1">Nama Promo</label>
                 <input
@@ -3232,14 +2750,12 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block font-semibold mb-1">Kode Promo</label>
                   <input
-                    required
                     value={prmCode}
-                    onChange={(e) => setPrmCode(e.target.value.toUpperCase())}
-                    placeholder="KOPI15"
+                    onChange={(e) => setPrmCode(e.target.value)}
                     className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] uppercase"
                   />
                 </div>
@@ -3247,156 +2763,99 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   <label className="block font-semibold mb-1">Diskon (%)</label>
                   <input
                     type="number"
-                    inputMode="decimal"
                     min={1}
                     max={95}
                     value={prmPct}
                     onChange={(e) => setPrmPct(e.target.value)}
-                    placeholder="0"
+                    placeholder={editingPromo ? String(editingPromo.discountPct) : '10'}
                     className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] tabular-nums"
                   />
-                  {editingPromo && (
-                    <span className="text-[11px] text-[#565E59]">
-                      Saat ini: {editingPromo.discountPct}%
-                    </span>
-                  )}
                 </div>
               </div>
               <div>
-                <label className="block font-semibold mb-1">Berlaku Untuk</label>
+                <label className="block font-semibold mb-1">Target Menu</label>
                 <div className="grid grid-cols-3 gap-1.5 mb-2">
                   {(
                     [
-                      ['all', 'Semua Menu'],
-                      ['single', '1 Menu'],
-                      ['multi', 'Beberapa Menu'],
+                      { id: 'all', label: 'Semua Menu' },
+                      { id: 'single', label: '1 Menu' },
+                      { id: 'multi', label: 'Pilih Banyak' },
                     ] as const
-                  ).map(([m, label]) => (
+                  ).map((m) => (
                     <button
-                      key={m}
+                      key={m.id}
                       type="button"
-                      onClick={() => {
-                        setPrmTargetMode(m);
-                        if (m === 'all') {
-                          setPrmTarget('all');
-                        } else if (m === 'single') {
-                          const fallbackId =
-                            prmTargetIds[0] ||
-                            (prmTarget !== 'all' ? prmTarget : state.items[0]?.id || '');
-                          setPrmTarget(fallbackId);
-                        } else if (prmTargetIds.length === 0 && prmTarget !== 'all') {
-                          setPrmTargetIds([prmTarget]);
-                        }
-                      }}
-                      className={`h-9 rounded-lg text-[12px] font-semibold border ${
-                        prmTargetMode === m
+                      onClick={() => setPrmTargetMode(m.id)}
+                      className={`min-h-[34px] rounded-lg border text-[12px] font-semibold ${
+                        prmTargetMode === m.id
                           ? 'bg-[#1B4332] text-white border-[#1B4332]'
-                          : 'bg-white text-[#141715] border-[#D4D8D1]'
+                          : 'bg-white border-[#D4D8D1]'
                       }`}
                     >
-                      {label}
+                      {m.label}
                     </button>
                   ))}
                 </div>
-                {prmTargetMode === 'single' && (
-                  <select
-                    value={prmTarget}
-                    onChange={(e) => setPrmTarget(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] bg-white"
-                  >
-                    {state.items.map((it) => (
-                      <option key={it.id} value={it.id}>
-                        {it.name} ({formatRupiah(it.sell_price)})
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {prmTargetMode === 'multi' && (
-                  <div className="rounded-xl border border-[#D4D8D1] bg-[#FAFBFA] p-2.5 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={prmMenuSearch}
-                        onChange={(e) => setPrmMenuSearch(e.target.value)}
-                        placeholder="Cari menu..."
-                        className="flex-1 h-9 px-2.5 rounded-lg border border-[#D4D8D1] bg-white text-[12px]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setPrmTargetIds([])}
-                        className="h-9 px-2.5 rounded-lg border border-[#D4D8D1] bg-white text-[11px] font-semibold text-[#565E59]"
-                      >
-                        Reset ({prmTargetIds.length})
-                      </button>
-                    </div>
-                    <div className="max-h-40 overflow-y-auto divide-y divide-[#E4E6E2] rounded-lg border border-[#E4E6E2] bg-white">
-                      {state.items
-                        .filter((it) =>
-                          prmMenuSearch.trim()
-                            ? it.name.toLowerCase().includes(prmMenuSearch.trim().toLowerCase())
-                            : true
-                        )
-                        .map((it) => {
-                          const checked = prmTargetIds.includes(it.id);
-                          return (
-                            <label
-                              key={it.id}
-                              className="flex items-center justify-between gap-2 px-3 py-2 text-[12px] cursor-pointer hover:bg-[#F6F7F5]"
-                            >
-                              <span className="flex items-center gap-2 min-w-0">
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() =>
-                                    setPrmTargetIds((prev) =>
-                                      prev.includes(it.id)
-                                        ? prev.filter((id) => id !== it.id)
-                                        : [...prev, it.id]
-                                    )
-                                  }
-                                  className="w-4 h-4 accent-[#1B4332]"
-                                />
-                                <span className="truncate font-medium text-[#141715]">
-                                  {it.name}
-                                </span>
-                              </span>
-                              <span className="tabular-nums text-[#565E59] shrink-0">
-                                {formatRupiah(it.sell_price)}
-                              </span>
-                            </label>
-                          );
-                        })}
-                    </div>
+                {prmTargetMode !== 'all' && (
+                  <div className="border border-[#E4E6E2] rounded-xl p-2 space-y-1.5 max-h-40 overflow-y-auto">
+                    <input
+                      value={prmMenuSearch}
+                      onChange={(e) => setPrmMenuSearch(e.target.value)}
+                      placeholder="Cari menu..."
+                      className="w-full h-8 px-2.5 rounded-lg border border-[#D4D8D1] text-[12px]"
+                    />
+                    {state.items
+                      .filter((i) => i.name.toLowerCase().includes(prmMenuSearch.toLowerCase()))
+                      .map((it) => {
+                        const checked = prmTargetIds.includes(it.id);
+                        return (
+                          <label key={it.id} className="flex items-center gap-2 text-[12px] py-0.5 cursor-pointer">
+                            <input
+                              type={prmTargetMode === 'single' ? 'radio' : 'checkbox'}
+                              checked={checked}
+                              onChange={() => {
+                                if (prmTargetMode === 'single') {
+                                  setPrmTarget(it.id);
+                                  setPrmTargetIds([it.id]);
+                                } else {
+                                  setPrmTargetIds((prev) =>
+                                    prev.includes(it.id) ? prev.filter((x) => x !== it.id) : [...prev, it.id]
+                                  );
+                                }
+                              }}
+                            />
+                            <span className="truncate">{it.name}</span>
+                          </label>
+                        );
+                      })}
                   </div>
                 )}
               </div>
               <div>
-                <label className="block font-semibold mb-1.5">Channel Berlaku</label>
-                <div className="flex flex-wrap gap-2">
-                  {SALES_CHANNELS.map(({ id, label }) => {
-                    const checked = prmChannels.includes(id);
+                <label className="block font-semibold mb-1">Channel Berlaku</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {SALES_CHANNELS.map((ch) => {
+                    const active = prmChannels.includes(ch.id);
                     return (
                       <button
-                        key={id}
+                        key={ch.id}
                         type="button"
                         onClick={() =>
                           setPrmChannels((prev) =>
-                            prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]
+                            prev.includes(ch.id) ? prev.filter((x) => x !== ch.id) : [...prev, ch.id]
                           )
                         }
-                        className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold border ${
-                          checked
-                            ? 'bg-[#1B4332] text-white border-[#1B4332]'
-                            : 'bg-white text-[#141715] border-[#D4D8D1]'
+                        className={`px-3 py-1.5 rounded-lg border text-[12px] font-semibold ${
+                          active ? 'bg-[#1B4332] text-white border-[#1B4332]' : 'bg-white border-[#D4D8D1]'
                         }`}
                       >
-                        {label}
+                        {ch.label}
                       </button>
                     );
                   })}
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block font-semibold mb-1">Mulai</label>
                   <input
@@ -3417,22 +2876,20 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 </div>
               </div>
               {(() => {
-                const effPct =
-                  prmPct.trim() !== ''
-                    ? parseNumericInput(prmPct)
-                    : editingPromo?.discountPct || 0;
-                if (effPct <= 0) return null;
-                const w = getPromoWarnings({
-                  discountPct: effPct,
-                  targetItemId: prmTargetMode === 'all' ? 'all' : prmTarget,
+                const pct = parseNumericInput(prmPct) || editingPromo?.discountPct || 0;
+                const warns = getPromoWarnings({
+                  discountPct: pct,
+                  targetItemId: prmTargetMode === 'all' ? 'all' : prmTargetIds[0] || prmTarget,
                   targetItemIds: prmTargetMode === 'multi' ? prmTargetIds : undefined,
                   channels: prmChannels,
                 });
-                if (w.length === 0) return null;
+                if (warns.length === 0) return null;
                 return (
-                  <div className="p-2.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-[12px]">
-                    <strong>Peringatan:</strong> Diskon ini membuat harga di bawah HPP untuk{' '}
-                    {w.slice(0, 2).join(', ')}.
+                  <div className="p-2.5 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[11px] text-[#991B1B] space-y-0.5">
+                    <div className="font-bold">Peringatan Harga di Bawah HPP:</div>
+                    {warns.slice(0, 4).map((w, i) => (
+                      <div key={i}>{w}</div>
+                    ))}
                   </div>
                 );
               })()}
@@ -3457,23 +2914,22 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
       )}
 
       {confirmDelete && (
-        <div className="fixed inset-0 z-[80] bg-black/45 flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-sm rounded-2xl border border-[#E4E6E2] p-5 space-y-3">
-            <h3 className="font-bold text-[15px] text-[#141715]">Hapus Data?</h3>
-            <p className="text-[13px] text-[#565E59]">
-              Yakin ingin menghapus <strong>{confirmDelete.label}</strong>?
+        <div className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-sm rounded-2xl border border-[#E4E6E2] p-5 space-y-3 text-[13px]">
+            <h3 className="font-bold text-[16px] text-[#991B1B]">Konfirmasi Hapus</h3>
+            <p className="text-[#565E59]">
+              Hapus <strong>{confirmDelete.label}</strong>? Tindakan ini tidak bisa dibatalkan.
             </p>
             {confirmDelete.warning && (
-              <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2.5 text-[12px] text-[#92400E] flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{confirmDelete.warning}</span>
+              <div className="p-2.5 rounded-xl bg-[#FEF3C7] text-[#92400E] text-[12px] font-semibold">
+                {confirmDelete.warning}
               </div>
             )}
-            <div className="flex gap-2">
+            <div className="flex gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setConfirmDelete(null)}
-                className="flex-1 min-h-[40px] rounded-xl border border-[#D4D8D1] font-semibold text-[13px] cursor-pointer"
+                className="flex-1 min-h-[40px] rounded-xl border border-[#D4D8D1] font-semibold"
               >
                 Batal
               </button>
@@ -3481,17 +2937,15 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 type="button"
                 onClick={() => {
                   if (confirmDelete.kind === 'item') handlers.onDeleteItem(confirmDelete.id);
-                  else if (confirmDelete.kind === 'ingredient')
-                    handlers.onDeleteIngredient(confirmDelete.id);
-                  else if (confirmDelete.kind === 'category')
-                    handlers.onDeleteCategory(confirmDelete.id);
-                  else handlers.onDeletePromo(confirmDelete.id);
+                  if (confirmDelete.kind === 'ingredient') handlers.onDeleteIngredient(confirmDelete.id);
+                  if (confirmDelete.kind === 'category') handlers.onDeleteCategory(confirmDelete.id);
+                  if (confirmDelete.kind === 'promo') handlers.onDeletePromo(confirmDelete.id);
                   setConfirmDelete(null);
-                  flash('Data berhasil dihapus.');
+                  flash('Data dihapus.');
                 }}
-                className="flex-1 min-h-[40px] rounded-xl bg-[#DC2626] text-white font-bold text-[13px] cursor-pointer"
+                className="flex-1 min-h-[40px] rounded-xl bg-[#991B1B] text-white font-bold"
               >
-                Hapus
+                Ya, Hapus
               </button>
             </div>
           </div>
