@@ -2,10 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { getCategoryAvatarTone, getMenuInitials, sanitizeImageUrl } from '../lib/image';
 
 interface MenuThumbnailProps {
-  name: string;
-  category: string;
+  name?: string | null;
+  category?: string | null;
   stockType?: string;
-  imageUrl?: string;
+  imageUrl?: string | null;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
 }
@@ -16,6 +16,20 @@ const SIZE_CLASSES: Record<'sm' | 'md' | 'lg', { box: string; text: string }> = 
   lg: { box: 'w-20 h-20 rounded-xl', text: 'text-[22px]' },
 };
 
+function safeInitials(raw?: string | null): string {
+  const cleaned = typeof raw === 'string' ? raw.trim() : '';
+  if (!cleaned) return 'MN';
+  try {
+    const res = getMenuInitials(cleaned);
+    return typeof res === 'string' && res.trim() ? res.trim() : 'MN';
+  } catch {
+    const parts = cleaned.split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'MN';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+}
+
 export const MenuThumbnail: React.FC<MenuThumbnailProps> = ({
   name,
   category,
@@ -24,6 +38,8 @@ export const MenuThumbnail: React.FC<MenuThumbnailProps> = ({
   size = 'md',
   className = '',
 }) => {
+  const safeName = typeof name === 'string' && name.trim() ? name.trim() : 'Menu';
+  const safeCategory = typeof category === 'string' ? category : '';
   const safeUrl = imageUrl ? sanitizeImageUrl(imageUrl) : null;
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -32,7 +48,7 @@ export const MenuThumbnail: React.FC<MenuThumbnailProps> = ({
   }, [safeUrl]);
 
   const sz = SIZE_CLASSES[size];
-  const tone = getCategoryAvatarTone(category, stockType);
+  const tone = getCategoryAvatarTone(safeCategory, stockType);
 
   if (safeUrl && !imgFailed) {
     return (
@@ -41,7 +57,7 @@ export const MenuThumbnail: React.FC<MenuThumbnailProps> = ({
       >
         <img
           src={safeUrl}
-          alt={name}
+          alt={safeName}
           loading="lazy"
           onError={() => setImgFailed(true)}
           className="h-full w-full object-cover"
@@ -53,9 +69,10 @@ export const MenuThumbnail: React.FC<MenuThumbnailProps> = ({
   return (
     <div
       className={`${sz.box} aspect-square shrink-0 border flex items-center justify-center font-bold tracking-tight select-none ${tone} ${sz.text} ${className}`}
-      aria-label={name}
+      aria-label={safeName}
     >
-      {getMenuInitials(name)}
+      {safeInitials(name)}
     </div>
   );
 };
+
