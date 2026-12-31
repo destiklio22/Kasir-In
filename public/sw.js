@@ -1,5 +1,5 @@
-/* Take It Lab — Service Worker (Offline App Shell + Cache Strategy) */
-const CACHE_NAME = 'take-it-lab-pos-v1';
+/* Kasir-In — Service Worker (Offline App Shell + Cache Strategy) */
+const CACHE_NAME = 'kasir-in-pos-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -12,22 +12,23 @@ const APP_SHELL = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).catch(() => undefined)
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(APP_SHELL))
+      .catch(() => undefined)
   );
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
       )
-    )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -37,14 +38,18 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
-  // Network-first for HTML navigation so fresh deploys update smoothly,
-  // falling back to cached shell when offline.
+  // Network-first untuk HTML navigasi agar deploy baru langsung terambil
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone)).catch(() => undefined);
+          if (response && response.ok) {
+            const clone = response.clone();
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, clone))
+              .catch(() => undefined);
+          }
           return response;
         })
         .catch(() => caches.match('/index.html').then((r) => r || caches.match('/')))
@@ -52,29 +57,54 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin static assets & fonts: cache-first with background refresh
   const isSameOrigin = url.origin === self.location.origin;
   const isFont =
     url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
 
-  if (isSameOrigin || isFont) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        const networkFetch = fetch(request)
-          .then((response) => {
-            if (response && (response.status === 200 || response.type === 'opaque')) {
-              const clone = response.clone();
-              caches
-                .open(CACHE_NAME)
-                .then((cache) => cache.put(request, clone))
-                .catch(() => undefined);
-            }
-            return response;
-          })
-          .catch(() => cached);
+  if (!isSameOrigin && !isFont) return;
 
-        return cached || networkFetch;
-      })
+  // Network-first untuk JS/CSS/manifest agar tidak nyangkut di build lama; cache-first untuk font/gambar
+  const isScriptOrStyle =
+    isSameOrigin &&
+    (request.destination === 'script' ||
+      request.destination === 'style' ||
+      url.pathname.endsWith('.webmanifest') ||
+      url.pathname.endsWith('/manifest.json'));
+
+  if (isScriptOrStyle) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const clone = response.clone();
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, clone))
+              .catch(() => undefined);
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
     );
+    return;
   }
+
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      const networkFetch = fetch(request)
+        .then((response) => {
+          if (response && (response.status === 200 || response.type === 'opaque')) {
+            const clone = response.clone();
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, clone))
+              .catch(() => undefined);
+          }
+          return response;
+        })
+        .catch(() => cached);
+
+      return cached || networkFetch;
+    })
+  );
 });
