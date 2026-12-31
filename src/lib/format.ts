@@ -138,30 +138,43 @@ export function formatRupiahPlain(value: number): string {
   return safe.toLocaleString('id-ID');
 }
 
-export function formatThousandsInput(raw: string): string {
-  const digits = raw.replace(/\D/g, '');
+export function formatThousandsInput(raw: unknown): string {
+  const text = typeof raw === 'number' ? String(raw) : typeof raw === 'string' ? raw : '';
+  const digits = text.replace(/\D/g, '');
   if (!digits) return '';
   const normalized = digits.replace(/^0+(?=\d)/, '');
   return normalized.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
-export function parseCurrencyInput(raw: string): number {
-  if (!raw || !raw.trim()) return 0;
-  const digits = raw.replace(/\D/g, '');
+export function parseCurrencyInput(raw: unknown): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+  }
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) return 0;
+  const digits = text.replace(/\D/g, '');
   if (!digits) return 0;
   const n = Number(digits);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-export function parseNumericInput(raw: string): number {
-  if (!raw || !raw.trim()) return 0;
-  const n = Number(raw);
+export function parseNumericInput(raw: unknown): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  }
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) return 0;
+  const n = Number(text);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-export function parseSignedNumber(raw: string): number {
-  if (!raw || !raw.trim()) return 0;
-  const n = Number(raw);
+export function parseSignedNumber(raw: unknown): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? raw : 0;
+  }
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) return 0;
+  const n = Number(text);
   return Number.isFinite(n) ? n : 0;
 }
 
@@ -459,7 +472,7 @@ export function exportRowsToCsv(
   a.download = filename;
   document.body.appendChild(a);
   a.click();
-  document.body.removeChild(a);
+  a.remove();
   URL.revokeObjectURL(url);
 }
 
