@@ -57,6 +57,9 @@ import {
 import { MenuPhotoField } from './MenuPhotoField';
 import { MenuThumbnail } from './MenuThumbnail';
 
+const safeTrim = (v: unknown): string => String(v ?? '').trim();
+const safeLower = (v: unknown): string => String(v ?? '').toLowerCase();
+
 export type AdjustStockMode = 'add' | 'subtract' | 'set';
 
 export interface AdjustIngredientPayload {
@@ -184,11 +187,11 @@ const channelBadgeText = (item: MenuItem, ch: 'grabfood' | 'gofood' | 'shopeefoo
 };
 
 function parseSimpleCsv(text: string): Record<string, string>[] {
-  const lines = text
+  const lines = String(text ?? '')
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     .split('\n')
-    .map((l) => l.trim())
+    .map((l) => safeTrim(l))
     .filter(Boolean);
   if (lines.length < 2) return [];
   const splitRow = (line: string) => {
@@ -205,16 +208,16 @@ function parseSimpleCsv(text: string): Record<string, string>[] {
           quoted = !quoted;
         }
       } else if (ch === ',' && !quoted) {
-        out.push(cur.trim());
+        out.push(safeTrim(cur));
         cur = '';
       } else {
         cur += ch;
       }
     }
-    out.push(cur.trim());
+    out.push(safeTrim(cur));
     return out;
   };
-  const headers = splitRow(lines[0]).map((h) => h.toLowerCase());
+  const headers = splitRow(lines[0]).map((h) => safeLower(h));
   return lines.slice(1).map((line) => {
     const cols = splitRow(line);
     const row: Record<string, string> = {};
@@ -300,13 +303,13 @@ const RecipeIngredientSearchBox: React.FC<{
   const [open, setOpen] = useState(false);
 
   const matches = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = safeLower(safeTrim(query));
     const list = q
       ? ingredients.filter(
           (i) =>
-            i.name.toLowerCase().includes(q) ||
-            (i.sku || '').toLowerCase().includes(q) ||
-            i.unit.toLowerCase().includes(q)
+            safeLower(i.name).includes(q) ||
+            safeLower(i.sku).includes(q) ||
+            safeLower(i.unit).includes(q)
         )
       : ingredients;
     return list.slice(0, 10);
@@ -387,6 +390,11 @@ const RecipeIngredientSearchBox: React.FC<{
 };
 
 export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, handlers }) => {
+  const safeItems = Array.isArray(state?.items) ? state.items : [];
+  const safeIngredients = Array.isArray(state?.ingredients) ? state.ingredients : [];
+  const safeCategories = Array.isArray(state?.categories) ? state.categories : [];
+  const safePromos = Array.isArray(state?.promos) ? state.promos : [];
+
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState('');
 
@@ -395,7 +403,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   const [itemName, setItemName] = useState('');
   const [itemSku, setItemSku] = useState('');
   const [itemBarcode, setItemBarcode] = useState('');
-  const [itemCategory, setItemCategory] = useState(state.categories[0]?.slug || 'air');
+  const [itemCategory, setItemCategory] = useState(safeCategories[0]?.slug || 'air');
   const [itemStation, setItemStation] = useState<'kitchen' | 'bar'>('bar');
   const [itemUnit, setItemUnit] = useState('pcs');
   const [itemPrice, setItemPrice] = useState('');
@@ -456,7 +464,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   const [recipeModalOpen, setRecipeModalOpen] = useState(false);
   const [editingRecipe, setEditingRecipe] = useState<MenuItem | null>(null);
   const [recName, setRecName] = useState('');
-  const [recCategory, setRecCategory] = useState(state.categories[0]?.slug || 'eskop');
+  const [recCategory, setRecCategory] = useState(safeCategories[0]?.slug || 'eskop');
   const [recStation, setRecStation] = useState<'kitchen' | 'bar'>('bar');
   const [recUnit, setRecUnit] = useState('cup');
   const [recPrice, setRecPrice] = useState('');
@@ -472,7 +480,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   const [bundleModalOpen, setBundleModalOpen] = useState(false);
   const [editingBundle, setEditingBundle] = useState<MenuItem | null>(null);
   const [bndName, setBndName] = useState('');
-  const [bndCategory, setBndCategory] = useState(state.categories[0]?.slug || 'food');
+  const [bndCategory, setBndCategory] = useState(safeCategories[0]?.slug || 'food');
   const [bndStation, setBndStation] = useState<'kitchen' | 'bar'>('kitchen');
   const [bndMode, setBndMode] = useState<'fixed' | 'discount_pct'>('fixed');
   const [bndFixedPrice, setBndFixedPrice] = useState('');
@@ -532,11 +540,11 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     if (kind === 'ingredients') {
       let count = 0;
       rows.forEach((r) => {
-        const name = (r.name || r.nama || '').trim();
+        const name = safeTrim(r.name || r.nama);
         if (!name) return;
         handlers.onAddIngredient({
           name,
-          unit: (r.unit || r.satuan || 'g').trim(),
+          unit: safeTrim(r.unit || r.satuan) || 'g',
           stock: Math.max(0, Number(r.stock || r.stok || 0) || 0),
           min_stock: Math.max(0, Number(r.min_stock || r.min || 0) || 0),
           avg_cost_per_unit: Math.max(0, Number(r.avg_cost_per_unit || r.hpp || 0) || 0),
@@ -547,15 +555,15 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     } else {
       let count = 0;
       rows.forEach((r) => {
-        const name = (r.name || r.nama || '').trim();
+        const name = safeTrim(r.name || r.nama);
         if (!name) return;
         handlers.onSaveFinishedItem({
           name,
-          sku: (r.sku || `IMP-${Date.now().toString().slice(-4)}`).trim(),
-          barcode: (r.barcode || '').trim(),
-          category: (r.category || r.kategori || state.categories[0]?.slug || 'air').trim(),
+          sku: safeTrim(r.sku) || `IMP-${Date.now().toString().slice(-4)}`,
+          barcode: safeTrim(r.barcode),
+          category: safeTrim(r.category || r.kategori) || safeCategories[0]?.slug || 'air',
           station: r.station === 'kitchen' ? 'kitchen' : 'bar',
-          unit: (r.unit || r.satuan || 'pcs').trim(),
+          unit: safeTrim(r.unit || r.satuan) || 'pcs',
           sell_price: Math.max(0, Number(r.sell_price || r.harga || 0) || 0),
           stock: Math.max(0, Number(r.stock || r.stok || 0) || 0),
           min_stock: Math.max(0, Number(r.min_stock || r.min || 0) || 0),
@@ -570,37 +578,37 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   const openAdjustIngredientModal = (ing: Ingredient, mode: AdjustStockMode = 'add') => {
     setAdjustTarget(ing);
     setAdjustMode(mode);
-    setAdjustAmount(mode === 'set' ? String(ing.stock) : '');
-    setAdjustName(ing.name);
-    setAdjustSku(ing.sku || '');
-    setAdjustUnit(ing.unit);
-    setAdjustMinStock(String(ing.min_stock));
-    setAdjustCost(String(ing.avg_cost_per_unit));
+    setAdjustAmount(mode === 'set' ? String(ing.stock ?? 0) : '');
+    setAdjustName(String(ing.name ?? ''));
+    setAdjustSku(String(ing.sku ?? ''));
+    setAdjustUnit(String(ing.unit ?? ''));
+    setAdjustMinStock(String(ing.min_stock ?? 0));
+    setAdjustCost(String(ing.avg_cost_per_unit ?? 0));
     setAdjustReason('');
     setAdjustError('');
   };
 
-  const q = search.trim().toLowerCase();
+  const q = safeLower(safeTrim(search));
   const sortedAllItems = useMemo(() => {
     const list = q
-      ? state.items.filter(
+      ? safeItems.filter(
           (i) =>
-            i.name.toLowerCase().includes(q) ||
-            i.sku.toLowerCase().includes(q) ||
-            i.category.toLowerCase().includes(q)
+            safeLower(i.name).includes(q) ||
+            safeLower(i.sku).includes(q) ||
+            safeLower(i.category).includes(q)
         )
-      : state.items;
-    return sortMenuItemsByPriority(list, state.items, state.ingredients);
-  }, [state.items, state.ingredients, q]);
+      : safeItems;
+    return sortMenuItemsByPriority(list, safeItems, safeIngredients);
+  }, [safeItems, safeIngredients, q]);
 
   const sortedIngredients = useMemo(() => {
     const list = q
-      ? state.ingredients.filter(
-          (i) => i.name.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q)
+      ? safeIngredients.filter(
+          (i) => safeLower(i.name).includes(q) || safeLower(i.sku).includes(q)
         )
-      : state.ingredients;
+      : safeIngredients;
     return sortByStockPriority(list);
-  }, [state.ingredients, q]);
+  }, [safeIngredients, q]);
 
   const recipeItems = useMemo(
     () => sortedAllItems.filter((i) => i.stock_type === 'recipe'),
@@ -611,40 +619,40 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     [sortedAllItems]
   );
   const nonBundleItems = useMemo(
-    () => state.items.filter((i) => i.stock_type !== 'bundle'),
-    [state.items]
+    () => safeItems.filter((i) => i.stock_type !== 'bundle'),
+    [safeItems]
   );
 
   const uniqueIngredients = useMemo(() => {
     const seen = new Set<string>();
-    return state.ingredients.filter((ig) => {
+    return safeIngredients.filter((ig) => {
       if (seen.has(ig.id)) return false;
       seen.add(ig.id);
       return true;
     });
-  }, [state.ingredients]);
+  }, [safeIngredients]);
 
   const openFinishedModal = (item?: MenuItem) => {
     if (item) {
       setEditingItem(item);
-      setItemName(item.name);
-      setItemSku(item.sku);
-      setItemBarcode(item.barcode);
-      setItemCategory(item.category);
-      setItemStation(item.station);
-      setItemUnit(item.unit);
+      setItemName(String(item.name ?? ''));
+      setItemSku(String(item.sku ?? ''));
+      setItemBarcode(String(item.barcode ?? ''));
+      setItemCategory(String(item.category ?? safeCategories[0]?.slug ?? 'air'));
+      setItemStation(item.station || 'bar');
+      setItemUnit(String(item.unit ?? 'pcs'));
       setItemPrice('');
       setItemStock('');
       setItemMinStock('');
       setItemCost('');
       setItemTaxMode(resolveItemTaxMode(item, state.settings));
-      setItemImageUrl(item.imageUrl || '');
+      setItemImageUrl(String(item.imageUrl ?? ''));
     } else {
       setEditingItem(null);
       setItemName('');
       setItemSku('');
       setItemBarcode('');
-      setItemCategory(state.categories[0]?.slug || 'air');
+      setItemCategory(safeCategories[0]?.slug || 'air');
       setItemStation('bar');
       setItemUnit('pcs');
       setItemPrice('');
@@ -660,19 +668,24 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   const openRecipeModal = (item?: MenuItem) => {
     if (item) {
       setEditingRecipe(item);
-      setRecName(item.name);
-      setRecCategory(item.category);
-      setRecStation(item.station);
-      setRecUnit(item.unit);
+      setRecName(String(item.name ?? ''));
+      setRecCategory(String(item.category ?? safeCategories[0]?.slug ?? 'eskop'));
+      setRecStation(item.station || 'bar');
+      setRecUnit(String(item.unit ?? 'cup'));
       setRecPrice('');
       setRecDrinkMod(Boolean(item.has_drink_modifiers));
-      setRecLines(item.recipe.map((r) => ({ ingredientId: r.ingredientId, qty: String(r.qty) })));
-      setRecImageUrl(item.imageUrl || '');
+      setRecLines(
+        (Array.isArray(item.recipe) ? item.recipe : []).map((r) => ({
+          ingredientId: r.ingredientId,
+          qty: String(r.qty ?? ''),
+        }))
+      );
+      setRecImageUrl(String(item.imageUrl ?? ''));
     } else {
       setEditingRecipe(null);
       setRecName('');
       setRecCategory(
-        state.categories.find((c) => c.slug === 'eskop')?.slug || state.categories[0]?.slug || 'eskop'
+        safeCategories.find((c) => c.slug === 'eskop')?.slug || safeCategories[0]?.slug || 'eskop'
       );
       setRecStation('bar');
       setRecUnit('cup');
@@ -689,19 +702,24 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   const openBundleModal = (item?: MenuItem) => {
     if (item) {
       setEditingBundle(item);
-      setBndName(item.name);
-      setBndCategory(item.category);
-      setBndStation(item.station);
+      setBndName(String(item.name ?? ''));
+      setBndCategory(String(item.category ?? safeCategories[0]?.slug ?? 'food'));
+      setBndStation(item.station || 'kitchen');
       setBndMode(item.bundle_pricing_mode || 'fixed');
       setBndFixedPrice('');
       setBndDiscountPct('');
-      setBndLines((item.bundle_items || []).map((b) => ({ itemId: b.itemId, qty: String(b.qty) })));
-      setBndImageUrl(item.imageUrl || '');
+      setBndLines(
+        (Array.isArray(item.bundle_items) ? item.bundle_items : []).map((b) => ({
+          itemId: b.itemId,
+          qty: String(b.qty ?? '1'),
+        }))
+      );
+      setBndImageUrl(String(item.imageUrl ?? ''));
     } else {
       setEditingBundle(null);
       setBndName('');
       setBndCategory(
-        state.categories.find((c) => c.slug === 'food')?.slug || state.categories[0]?.slug || 'food'
+        safeCategories.find((c) => c.slug === 'food')?.slug || safeCategories[0]?.slug || 'food'
       );
       setBndStation('kitchen');
       setBndMode('discount_pct');
@@ -717,10 +735,10 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     setPrmMenuSearch('');
     if (promo) {
       setEditingPromo(promo);
-      setPrmName(promo.name);
-      setPrmCode(promo.code);
+      setPrmName(String(promo.name ?? ''));
+      setPrmCode(String(promo.code ?? ''));
       setPrmPct('');
-      setPrmTarget(promo.targetItemId);
+      setPrmTarget(promo.targetItemId || 'all');
       if (promo.targetItemId === 'all') {
         setPrmTargetMode('all');
         setPrmTargetIds([]);
@@ -733,9 +751,9 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
         setPrmTarget(singleId);
         setPrmTargetIds([singleId]);
       }
-      setPrmChannels([...promo.channels]);
-      setPrmStart(promo.startDate);
-      setPrmEnd(promo.endDate);
+      setPrmChannels(Array.isArray(promo.channels) ? [...promo.channels] : ['offline']);
+      setPrmStart(promo.startDate || todayIsoDate());
+      setPrmEnd(promo.endDate || todayIsoDate());
     } else {
       setEditingPromo(null);
       setPrmName('');
@@ -758,19 +776,19 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
   };
 
   const recPreviewHpp = recLines.reduce((sum, l) => {
-    const ing = state.ingredients.find((i) => i.id === l.ingredientId);
+    const ing = safeIngredients.find((i) => i.id === l.ingredientId);
     return sum + (ing ? ing.avg_cost_per_unit * parseNumericInput(l.qty) : 0);
   }, 0);
 
   const bndNormalTotal = bndLines.reduce((sum, l) => {
-    const child = state.items.find((i) => i.id === l.itemId);
+    const child = safeItems.find((i) => i.id === l.itemId);
     return sum + (child ? child.sell_price * parseNumericInput(l.qty) : 0);
   }, 0);
 
   const bndHppTotal = bndLines.reduce((sum, l) => {
-    const child = state.items.find((i) => i.id === l.itemId);
+    const child = safeItems.find((i) => i.id === l.itemId);
     if (!child) return sum;
-    return sum + calculateItemHpp(child, state.items, state.ingredients) * parseNumericInput(l.qty);
+    return sum + calculateItemHpp(child, safeItems, safeIngredients) * parseNumericInput(l.qty);
   }, 0);
 
   const renderSearchBar = (placeholder: string, rightNode?: React.ReactNode) => (
@@ -798,12 +816,12 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
     const warnings: string[] = [];
     const targets =
       p.targetItemId === 'all'
-        ? state.items
+        ? safeItems
         : Array.isArray(p.targetItemIds) && p.targetItemIds.length > 0
-          ? state.items.filter((i) => p.targetItemIds!.includes(i.id))
-          : state.items.filter((i) => i.id === p.targetItemId);
+          ? safeItems.filter((i) => p.targetItemIds!.includes(i.id))
+          : safeItems.filter((i) => i.id === p.targetItemId);
     for (const item of targets) {
-      const hpp = calculateItemHpp(item, state.items, state.ingredients);
+      const hpp = calculateItemHpp(item, safeItems, safeIngredients);
       for (const ch of p.channels) {
         const chPrice = getChannelPrice(item, ch);
         const promoPrice = Math.round(chPrice * (1 - p.discountPct / 100));
@@ -861,9 +879,9 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 </thead>
                 <tbody className="divide-y divide-[#E4E6E2]">
                   {sortedAllItems.map((item) => {
-                    const hpp = calculateItemHpp(item, state.items, state.ingredients);
-                    const portions = calculateAvailablePortions(item, state.items, state.ingredients);
-                    const cls = classifyAnyMenuItem(item, state.items, state.ingredients);
+                    const hpp = calculateItemHpp(item, safeItems, safeIngredients);
+                    const portions = calculateAvailablePortions(item, safeItems, safeIngredients);
+                    const cls = classifyAnyMenuItem(item, safeItems, safeIngredients);
                     return (
                       <tr key={item.id} className={`hover:bg-[#F6F7F5]/60 ${getStockRowStyle(cls)}`}>
                         <td className="py-3 px-4">
@@ -980,8 +998,8 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {state.categories.map((cat) => {
-              const count = state.items.filter((i) => i.category === cat.slug).length;
+            {safeCategories.map((cat) => {
+              const count = safeItems.filter((i) => i.category === cat.slug).length;
               return (
                 <div
                   key={cat.id}
@@ -998,8 +1016,8 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                       type="button"
                       onClick={() => {
                         setEditingCat(cat);
-                        setCatName(cat.name);
-                        setCatSlug(cat.slug);
+                        setCatName(String(cat.name ?? ''));
+                        setCatSlug(String(cat.slug ?? ''));
                         setCatModalOpen(true);
                       }}
                       className="p-2 rounded-lg border border-[#D4D8D1]"
@@ -1187,7 +1205,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
             <button
               type="button"
               onClick={() => {
-                const entries = state.ingredients
+                const entries = safeIngredients
                   .filter(
                     (ing) =>
                       opnameValues[`ing_${ing.id}`] !== undefined && opnameValues[`ing_${ing.id}`] !== ''
@@ -1196,7 +1214,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                     targetType: 'ingredient' as const,
                     targetId: ing.id,
                     physicalStock: Math.max(0, Number(opnameValues[`ing_${ing.id}`]) || 0),
-                    note: opnameNote.trim() || 'Stok opname fisik',
+                    note: safeTrim(opnameNote) || 'Stok opname fisik',
                   }));
                 if (entries.length === 0) {
                   flash('Isi minimal satu stok fisik terlebih dahulu.');
@@ -1232,7 +1250,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E4E6E2]">
-                {state.ingredients.map((ing) => {
+                {safeIngredients.map((ing) => {
                   const key = `ing_${ing.id}`;
                   const raw = opnameValues[key];
                   const hasVal = raw !== undefined && raw !== '';
@@ -1292,9 +1310,9 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           {renderSearchBar('Cari menu racikan...')}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {recipeItems.map((item) => {
-              const hpp = calculateItemHpp(item, state.items, state.ingredients);
-              const rawPortions = calculateRawPortions(item, state.ingredients);
-              const sellPortions = calculateAvailablePortions(item, state.items, state.ingredients);
+              const hpp = calculateItemHpp(item, safeItems, safeIngredients);
+              const rawPortions = calculateRawPortions(item, safeIngredients);
+              const sellPortions = calculateAvailablePortions(item, safeItems, safeIngredients);
               return (
                 <div key={item.id} className="bg-white rounded-2xl border border-[#E4E6E2] p-4 space-y-3">
                   <div className="flex items-start justify-between gap-3">
@@ -1319,8 +1337,8 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                     </button>
                   </div>
                   <div className="text-[12px] bg-[#F6F7F5] rounded-xl p-2.5 space-y-1">
-                    {item.recipe.map((r, idx) => {
-                      const ing = state.ingredients.find((i) => i.id === r.ingredientId);
+                    {(Array.isArray(item.recipe) ? item.recipe : []).map((r, idx) => {
+                      const ing = safeIngredients.find((i) => i.id === r.ingredientId);
                       return (
                         <div key={idx} className="flex justify-between tabular-nums">
                           <span>{ing?.name || r.ingredientId}</span>
@@ -1381,8 +1399,8 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {bundleItems.map((item) => {
-              const normal = calculateBundleNormalPrice(item, state.items);
-              const hpp = calculateItemHpp(item, state.items, state.ingredients);
+              const normal = calculateBundleNormalPrice(item, safeItems);
+              const hpp = calculateItemHpp(item, safeItems, safeIngredients);
               return (
                 <div key={item.id} className="bg-white rounded-2xl border border-[#E4E6E2] p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
@@ -1442,17 +1460,17 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
             </button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {state.promos.map((promo) => {
+            {safePromos.map((promo) => {
               const warns = getPromoWarnings(promo);
               const targetNames =
                 promo.targetItemId === 'all'
                   ? 'Semua Menu'
                   : Array.isArray(promo.targetItemIds) && promo.targetItemIds.length > 1
                     ? promo.targetItemIds
-                        .map((id) => state.items.find((i) => i.id === id)?.name)
+                        .map((id) => safeItems.find((i) => i.id === id)?.name)
                         .filter(Boolean)
                         .join(', ')
-                    : state.items.find((i) => i.id === (promo.targetItemIds?.[0] || promo.targetItemId))?.name ||
+                    : safeItems.find((i) => i.id === (promo.targetItemIds?.[0] || promo.targetItemId))?.name ||
                       promo.targetItemId;
               return (
                 <div key={promo.id} className="bg-white rounded-2xl border border-[#E4E6E2] p-4 space-y-2.5">
@@ -1468,7 +1486,8 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                         Kode: <strong>{promo.code}</strong> · Target: {targetNames}
                       </div>
                       <div className="text-[11px] text-[#565E59]">
-                        Channel: {promo.channels.join(', ')} · {promo.startDate} s/d {promo.endDate}
+                        Channel: {(Array.isArray(promo.channels) ? promo.channels : []).join(', ')} ·{' '}
+                        {promo.startDate} s/d {promo.endDate}
                       </div>
                     </div>
                     <button
@@ -1521,33 +1540,33 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!itemName.trim()) return;
+              if (!safeTrim(itemName)) return;
               const resolvedPrice =
-                itemPrice.trim() !== '' ? parseCurrencyInput(itemPrice) : editingItem?.sell_price || 0;
+                safeTrim(itemPrice) !== '' ? parseCurrencyInput(itemPrice) : editingItem?.sell_price || 0;
               const resolvedStock =
-                itemStock.trim() !== '' ? Math.max(0, parseNumericInput(itemStock)) : editingItem?.stock || 0;
+                safeTrim(itemStock) !== '' ? Math.max(0, parseNumericInput(itemStock)) : editingItem?.stock || 0;
               const resolvedMinStock =
-                itemMinStock.trim() !== ''
+                safeTrim(itemMinStock) !== ''
                   ? Math.max(0, parseNumericInput(itemMinStock))
                   : editingItem?.min_stock || 0;
               const resolvedCost =
-                itemCost.trim() !== ''
+                safeTrim(itemCost) !== ''
                   ? Math.max(0, parseCurrencyInput(itemCost))
                   : editingItem?.avg_cost_per_unit || 0;
               handlers.onSaveFinishedItem({
                 id: editingItem?.id,
-                name: itemName.trim(),
-                sku: itemSku.trim() || `BRG-${Date.now().toString().slice(-4)}`,
-                barcode: itemBarcode.trim(),
+                name: safeTrim(itemName),
+                sku: safeTrim(itemSku) || `BRG-${Date.now().toString().slice(-4)}`,
+                barcode: safeTrim(itemBarcode),
                 category: itemCategory,
                 station: itemStation,
-                unit: itemUnit.trim() || 'pcs',
+                unit: safeTrim(itemUnit) || 'pcs',
                 sell_price: resolvedPrice,
                 taxMode: itemTaxMode,
                 stock: resolvedStock,
                 min_stock: resolvedMinStock,
                 avg_cost_per_unit: resolvedCost,
-                imageUrl: itemImageUrl.trim() || undefined,
+                imageUrl: safeTrim(itemImageUrl) || undefined,
               });
               setItemModalOpen(false);
               flash(editingItem ? 'Barang diperbarui.' : 'Barang ditambahkan.');
@@ -1603,7 +1622,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                     onChange={(e) => setItemCategory(e.target.value)}
                     className="w-full h-10 px-2.5 rounded-xl border border-[#D4D8D1] bg-white"
                   >
-                    {state.categories.map((c) => (
+                    {safeCategories.map((c) => (
                       <option key={c.id} value={c.slug}>
                         {c.name}
                       </option>
@@ -1709,9 +1728,10 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!catName.trim()) return;
-              const slug = catSlug.trim() || catName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
-              handlers.onSaveCategory({ id: editingCat?.id, name: catName.trim(), slug });
+              if (!safeTrim(catName)) return;
+              const slug =
+                safeTrim(catSlug) || safeLower(safeTrim(catName)).replace(/[^a-z0-9]+/g, '_');
+              handlers.onSaveCategory({ id: editingCat?.id, name: safeTrim(catName), slug });
               setCatModalOpen(false);
               flash('Kategori disimpan.');
             }}
@@ -1760,10 +1780,10 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!ingName.trim()) return;
+              if (!safeTrim(ingName)) return;
               handlers.onAddIngredient({
-                name: ingName.trim(),
-                unit: ingUnit.trim() || 'g',
+                name: safeTrim(ingName),
+                unit: safeTrim(ingUnit) || 'g',
                 stock: Math.max(0, parseNumericInput(ingStock)),
                 min_stock: Math.max(0, parseNumericInput(ingMinStock)),
                 avg_cost_per_unit: Math.max(0, parseCurrencyInput(ingCost)),
@@ -1850,8 +1870,8 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
             onSubmit={(e) => {
               e.preventDefault();
               const amount = parseNumericInput(adjustAmount);
-              const reason = adjustReason.trim();
-              if (!adjustName.trim()) {
+              const reason = safeTrim(adjustReason);
+              if (!safeTrim(adjustName)) {
                 setAdjustError('Nama bahan wajib diisi.');
                 return;
               }
@@ -1883,9 +1903,9 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   mode: adjustMode,
                   deltaQty,
                   nextStock,
-                  name: adjustName.trim(),
-                  sku: adjustSku.trim(),
-                  unit: adjustUnit.trim() || adjustTarget.unit,
+                  name: safeTrim(adjustName),
+                  sku: safeTrim(adjustSku),
+                  unit: safeTrim(adjustUnit) || adjustTarget.unit,
                   min_stock: nextMinStock,
                   avg_cost_per_unit: nextCost,
                   reason,
@@ -1907,7 +1927,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
 
               setAdjustTarget(null);
               flash(
-                `Stok ${adjustName.trim()} diperbarui menjadi ${nextStock} ${adjustUnit || adjustTarget.unit}.`
+                `Stok ${safeTrim(adjustName)} diperbarui menjadi ${nextStock} ${adjustUnit || adjustTarget.unit}.`
               );
             }}
             className="bg-white w-full sm:max-w-md max-h-[92vh] rounded-t-2xl sm:rounded-2xl border border-[#E4E6E2] flex flex-col overflow-hidden text-[13px]"
@@ -2100,7 +2120,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   restockTarget.id,
                   qty,
                   baseCost,
-                  restockNote.trim() || undefined,
+                  safeTrim(restockNote) || undefined,
                   restockCostMethod,
                   restockUnit || restockTarget.unit,
                   conv
@@ -2110,7 +2130,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                   restockTarget.id,
                   qty,
                   baseCost,
-                  restockNote.trim() || undefined,
+                  safeTrim(restockNote) || undefined,
                   restockCostMethod,
                   restockUnit || restockTarget.unit,
                   conv
@@ -2287,26 +2307,26 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!recName.trim()) return;
+              if (!safeTrim(recName)) return;
               const recipe = recLines
                 .map((l) => ({ ingredientId: l.ingredientId, qty: parseNumericInput(l.qty) }))
                 .filter((l) => l.ingredientId && l.qty > 0);
               if (recipe.length === 0) return;
               const finalPrice =
-                recPrice.trim() !== ''
+                safeTrim(recPrice) !== ''
                   ? parseCurrencyInput(recPrice)
                   : editingRecipe?.sell_price ||
                     calculateRecommendedPrice(recPreviewHpp, state.settings.targetMarginPct);
               handlers.onSaveRecipeItem({
                 id: editingRecipe?.id,
-                name: recName.trim(),
+                name: safeTrim(recName),
                 category: recCategory,
                 station: recStation,
-                unit: recUnit.trim() || 'cup',
+                unit: safeTrim(recUnit) || 'cup',
                 sell_price: finalPrice,
                 has_drink_modifiers: recDrinkMod,
                 recipe,
-                imageUrl: recImageUrl.trim() || undefined,
+                imageUrl: safeTrim(recImageUrl) || undefined,
               });
               setRecipeModalOpen(false);
               flash(editingRecipe ? 'Resep diperbarui.' : 'Menu racikan ditambahkan.');
@@ -2346,7 +2366,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                     onChange={(e) => setRecCategory(e.target.value)}
                     className="w-full h-10 px-2 rounded-xl border border-[#D4D8D1] bg-white"
                   >
-                    {state.categories.map((c) => (
+                    {safeCategories.map((c) => (
                       <option key={c.id} value={c.slug}>
                         {c.name}
                       </option>
@@ -2413,7 +2433,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                 </div>
                 <div className="space-y-2">
                   {recLines.map((line, idx) => {
-                    const ing = state.ingredients.find((i) => i.id === line.ingredientId);
+                    const ing = safeIngredients.find((i) => i.id === line.ingredientId);
                     return (
                       <div key={idx} className="flex items-center gap-2">
                         <RecipeIngredientSearchBox
@@ -2480,7 +2500,11 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
             onSubmit={(e) => {
               e.preventDefault();
               const qty = Math.max(1, Math.floor(parseNumericInput(produceQty)));
-              const res = handlers.onProduceBatch(produceTarget.id, qty, produceNote.trim() || undefined);
+              const res = handlers.onProduceBatch(
+                produceTarget.id,
+                qty,
+                safeTrim(produceNote) || undefined
+              );
               if (!res.ok) {
                 setProduceError(res.error || 'Stok bahan tidak mencukupi.');
                 return;
@@ -2538,26 +2562,26 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!bndName.trim()) return;
+              if (!safeTrim(bndName)) return;
               const bundle_items = bndLines
                 .map((l) => ({ itemId: l.itemId, qty: Math.max(1, parseNumericInput(l.qty)) }))
                 .filter((l) => l.itemId && l.qty > 0);
               if (bundle_items.length === 0) return;
               const pct = parseNumericInput(bndDiscountPct);
               const fixedPrice =
-                bndFixedPrice.trim() !== ''
+                safeTrim(bndFixedPrice) !== ''
                   ? parseCurrencyInput(bndFixedPrice)
                   : Math.round(bndNormalTotal * (1 - pct / 100));
               handlers.onSaveBundleItem({
                 id: editingBundle?.id,
-                name: bndName.trim(),
+                name: safeTrim(bndName),
                 category: bndCategory,
                 station: bndStation,
                 pricingMode: bndMode,
                 fixedPrice,
                 discountPct: pct,
                 bundle_items,
-                imageUrl: bndImageUrl.trim() || undefined,
+                imageUrl: safeTrim(bndImageUrl) || undefined,
               });
               setBundleModalOpen(false);
               flash('Paket bundling disimpan.');
@@ -2712,7 +2736,7 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!prmName.trim() || prmChannels.length === 0) return;
+              if (!safeTrim(prmName) || prmChannels.length === 0) return;
               const pct = Math.min(
                 95,
                 Math.max(1, parseNumericInput(prmPct) || editingPromo?.discountPct || 10)
@@ -2731,8 +2755,8 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                     : [targetItemId];
               handlers.onSavePromo({
                 id: editingPromo?.id,
-                name: prmName.trim(),
-                code: (prmCode.trim() || prmName.trim().slice(0, 8)).toUpperCase(),
+                name: safeTrim(prmName),
+                code: (safeTrim(prmCode) || safeTrim(prmName).slice(0, 8)).toUpperCase(),
                 discountPct: pct,
                 targetItemId,
                 targetItemIds,
@@ -2816,8 +2840,8 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                       placeholder="Cari menu..."
                       className="w-full h-8 px-2.5 rounded-lg border border-[#D4D8D1] text-[12px]"
                     />
-                    {state.items
-                      .filter((i) => i.name.toLowerCase().includes(prmMenuSearch.toLowerCase()))
+                    {safeItems
+                      .filter((i) => safeLower(i.name).includes(safeLower(prmMenuSearch)))
                       .map((it) => {
                         const checked = prmTargetIds.includes(it.id);
                         return (
