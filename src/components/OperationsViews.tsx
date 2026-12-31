@@ -174,6 +174,15 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
     window.setTimeout(() => setToast(''), 2600);
   };
 
+  // Daftar staf aktif unik sesuai Firestore (tanpa fallback 'Raka')
+  const activeStaffNames = useMemo(() => {
+    const names = (state.staff || [])
+      .filter((s) => s.active !== false)
+      .map((s) => (s.name || '').trim())
+      .filter(Boolean);
+    return Array.from(new Set(names));
+  }, [state.staff]);
+
   // Pembelian supplier
   const [purFrom, setPurFrom] = useState(daysAgoIsoDate(30));
   const [purTo, setPurTo] = useState(todayIsoDate());
@@ -185,7 +194,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
   const [purConv, setPurConv] = useState('1');
   const [purUnitPrice, setPurUnitPrice] = useState('');
   const [purCostMethod, setPurCostMethod] = useState<CostMethod>(state.settings.costMethod);
-  const [purStaff, setPurStaff] = useState(state.settings.cashierName || '');
+  const [purStaff, setPurStaff] = useState('');
   const [purReceipt, setPurReceipt] = useState<string | undefined>(undefined);
   const [purNote, setPurNote] = useState('');
   const [purRecordFinance, setPurRecordFinance] = useState(true);
@@ -196,16 +205,36 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
   const [finCategory, setFinCategory] = useState('Listrik & Token');
   const [finAmount, setFinAmount] = useState('');
   const [finNote, setFinNote] = useState('');
-  const [finStaff, setFinStaff] = useState(state.settings.cashierName || '');
+  const [finStaff, setFinStaff] = useState('');
   const [finReceipt, setFinReceipt] = useState<string | undefined>(undefined);
   const [finCashDrawer, setFinCashDrawer] = useState(false);
 
   // Shift
-  const [openCashier, setOpenCashier] = useState(state.settings.cashierName || 'Kasir');
+  const [openCashier, setOpenCashier] = useState('');
   const [openCashInput, setOpenCashInput] = useState('');
   const [closeCashInput, setCloseCashInput] = useState('');
   const [closeDiffReason, setCloseDiffReason] = useState('');
   const [closeNote, setCloseNote] = useState('');
+
+  // Sinkronkan semua pilihan staf dengan activeStaffNames dari Firestore
+  useEffect(() => {
+    if (activeStaffNames.length === 0) {
+      setOpenCashier('');
+      setPurStaff('');
+      setFinStaff('');
+      return;
+    }
+    const fallback = activeStaffNames[0];
+    if (!activeStaffNames.includes(openCashier)) {
+      setOpenCashier(fallback);
+    }
+    if (!activeStaffNames.includes(purStaff)) {
+      setPurStaff(fallback);
+    }
+    if (!activeStaffNames.includes(finStaff)) {
+      setFinStaff(fallback);
+    }
+  }, [activeStaffNames, openCashier, purStaff, finStaff]);
 
   // Settings
   const [outletName, setOutletName] = useState(state.settings.outletName);
@@ -277,7 +306,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
     [reimbShiftId, state.shifts]
   );
   const activeShift = state.shifts.find((s) => s.status === 'open') || null;
-  const activeStaffNames = state.staff.filter((s) => s.active).map((s) => s.name);
 
   const shiftStats = useMemo(() => {
     if (!activeShift) {
@@ -396,7 +424,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 unitPrice,
                 costMethod: purCostMethod,
                 receiptImage: purReceipt,
-                staffName: purStaff.trim() || state.settings.cashierName,
+                staffName: purStaff || activeStaffNames[0] || '',
                 note: purNote.trim(),
                 recordFinance: purRecordFinance,
                 includeInCashDrawer: purRecordFinance && purCashDrawer,
@@ -428,18 +456,21 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
               </div>
               <div>
                 <label className="block font-semibold mb-1">Petugas Pembelian</label>
-                <input
-                  list="staff-list-pur"
+                <select
                   value={purStaff}
                   onChange={(e) => setPurStaff(e.target.value)}
-                  placeholder="Pilih / ketik nama"
-                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                />
-                <datalist id="staff-list-pur">
-                  {activeStaffNames.map((n) => (
-                    <option key={n} value={n} />
-                  ))}
-                </datalist>
+                  className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] bg-white"
+                >
+                  {activeStaffNames.length === 0 ? (
+                    <option value="">Belum ada staf aktif</option>
+                  ) : (
+                    activeStaffNames.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))
+                  )}
+                </select>
               </div>
               <div>
                 <label className="block font-semibold mb-1">Tipe Item</label>
@@ -837,7 +868,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                   category,
                   note: finNote.trim(),
                   receiptImage: finReceipt,
-                  staffName: finStaff.trim() || state.settings.cashierName,
+                  staffName: finStaff || activeStaffNames[0] || '',
                   includeInCashDrawer: Boolean(activeShift) && finCashDrawer,
                 });
                 setFinAmount('');
@@ -911,18 +942,21 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Petugas</label>
-                  <input
-                    list="staff-list-fin"
+                  <select
                     value={finStaff}
                     onChange={(e) => setFinStaff(e.target.value)}
-                    placeholder="Pilih / ketik nama"
-                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                  />
-                  <datalist id="staff-list-fin">
-                    {activeStaffNames.map((n) => (
-                      <option key={n} value={n} />
-                    ))}
-                  </datalist>
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] bg-white"
+                  >
+                    {activeStaffNames.length === 0 ? (
+                      <option value="">Belum ada staf aktif</option>
+                    ) : (
+                      activeStaffNames.map((n) => (
+                        <option key={n} value={n}>
+                          {n}
+                        </option>
+                      ))
+                    )}
+                  </select>
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Catatan / No. ID</label>
@@ -1040,18 +1074,22 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 <h3 className="font-bold text-[16px]">Buka Shift Baru</h3>
                 <div>
                   <label className="block font-semibold mb-1">Nama Kasir / Petugas</label>
-                  <input
+                  <select
                     required
-                    list="staff-shift-list"
                     value={openCashier}
                     onChange={(e) => setOpenCashier(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
-                  />
-                  <datalist id="staff-shift-list">
-                    {activeStaffNames.map((n) => (
-                      <option key={n} value={n} />
-                    ))}
-                  </datalist>
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] bg-white"
+                  >
+                    {activeStaffNames.length === 0 ? (
+                      <option value="">Belum ada staf aktif</option>
+                    ) : (
+                      activeStaffNames.map((n) => (
+                        <option key={n} value={n}>
+                          {n}
+                        </option>
+                      ))
+                    )}
+                  </select>
                 </div>
                 <div>
                   <label className="block font-semibold mb-1">Modal Kas Awal (Rp)</label>
@@ -1066,7 +1104,8 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
                 </div>
                 <button
                   type="submit"
-                  className="w-full min-h-[42px] rounded-xl bg-accent text-white font-bold"
+                  disabled={!openCashier}
+                  className="w-full min-h-[42px] rounded-xl bg-accent text-white font-bold disabled:opacity-45"
                 >
                   Buka Shift
                 </button>
