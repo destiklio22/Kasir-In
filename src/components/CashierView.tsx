@@ -122,7 +122,13 @@ export function CashierView({
 }: CashierViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
   const categoryOptions = useMemo(
-    () => ['Semua', ...state.categories.map((c) => c.slug)],
+    () => [
+      { value: 'Semua', label: 'Semua' },
+      ...state.categories.map((c) => ({
+        value: c.slug,
+        label: c.name || c.slug,
+      })),
+    ],
     [state.categories]
   );
   const [query, setQuery] = useState('');
@@ -599,19 +605,19 @@ export function CashierView({
               {/* Categories */}
               <div className="no-scrollbar mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5">
                 {categoryOptions.map((cat) => {
-                  const active = selectedCategory === cat;
+                  const active = selectedCategory === cat.value;
                   return (
                     <button
-                      key={cat}
+                      key={cat.value}
                       type="button"
-                      onClick={() => setSelectedCategory(cat)}
+                      onClick={() => setSelectedCategory(cat.value)}
                       className={`h-9 shrink-0 rounded-lg px-3.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#1B4332] text-white'
                           : 'bg-[#F2F4F1] text-[#3F4641] hover:bg-[#E5E8E3]'
                       }`}
                     >
-                      {cat}
+                      {cat.label}
                     </button>
                   );
                 })}
@@ -884,95 +890,95 @@ export function CashierView({
                     );
                   }
                   return (
-                <ul className="divide-y divide-[#EBEEE9]">
-                  {filteredTxs.map((tx) => {
-                    const hasKitchen = tx.items.some(
-                      (i) =>
-                        i.station === 'kitchen' ||
-                        (i.stock_type === 'bundle' && (i.bundle_deductions?.length || 0) > 0)
-                    );
-                    const hasBar = tx.items.some(
-                      (i) =>
-                        i.station === 'bar' ||
-                        (i.stock_type === 'bundle' && (i.bundle_deductions?.length || 0) > 0)
-                    );
-                    return (
-                      <li key={tx.id} className="p-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold text-[#141715] tabular-nums">
-                              {tx.orderNo} · {tx.tableOrQueue}
-                            </p>
-                            <p className="mt-0.5 text-xs text-[#565E59] tabular-nums">
-                              {channelLabel(tx.channel)} · {formatDateTime(tx.createdAt)} ·{' '}
-                              {tx.paymentMethod.toUpperCase()} ·{' '}
-                              {tx.status === 'voided' ? 'Void / Refund' : 'Selesai'}
-                              {tx.staffName ? ` · Petugas: ${tx.staffName}` : ''}
-                            </p>
-                            {tx.voidReason && (
-                              <p className="mt-1 text-xs font-medium text-[#991B1B]">
-                                Alasan void: {tx.voidReason}
+                    <ul className="divide-y divide-[#EBEEE9]">
+                      {filteredTxs.map((tx) => {
+                        const hasKitchen = tx.items.some(
+                          (i) =>
+                            i.station === 'kitchen' ||
+                            (i.stock_type === 'bundle' && (i.bundle_deductions?.length || 0) > 0)
+                        );
+                        const hasBar = tx.items.some(
+                          (i) =>
+                            i.station === 'bar' ||
+                            (i.stock_type === 'bundle' && (i.bundle_deductions?.length || 0) > 0)
+                        );
+                        return (
+                          <li key={tx.id} className="p-4">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-[#141715] tabular-nums">
+                                  {tx.orderNo} · {tx.tableOrQueue}
+                                </p>
+                                <p className="mt-0.5 text-xs text-[#565E59] tabular-nums">
+                                  {channelLabel(tx.channel)} · {formatDateTime(tx.createdAt)} ·{' '}
+                                  {tx.paymentMethod.toUpperCase()} ·{' '}
+                                  {tx.status === 'voided' ? 'Void / Refund' : 'Selesai'}
+                                  {tx.staffName ? ` · Petugas: ${tx.staffName}` : ''}
+                                </p>
+                                {tx.voidReason && (
+                                  <p className="mt-1 text-xs font-medium text-[#991B1B]">
+                                    Alasan void: {tx.voidReason}
+                                  </p>
+                                )}
+                              </div>
+                              <p
+                                className={`shrink-0 font-mono text-sm font-bold tabular-nums ${
+                                  tx.status === 'voided'
+                                    ? 'text-[#991B1B] line-through'
+                                    : 'text-[#141715]'
+                                }`}
+                              >
+                                {formatRupiah(tx.total)}
                               </p>
-                            )}
-                          </div>
-                          <p
-                            className={`shrink-0 font-mono text-sm font-bold tabular-nums ${
-                              tx.status === 'voided'
-                                ? 'text-[#991B1B] line-through'
-                                : 'text-[#141715]'
-                            }`}
-                          >
-                            {formatRupiah(tx.total)}
-                          </p>
-                        </div>
+                            </div>
 
-                        <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onOpenPrintModal(tx, 'customer')}
-                            className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#D8DCD6] bg-white px-2.5 text-[11px] font-medium text-[#141715] hover:bg-[#F2F4F1] cursor-pointer"
-                          >
-                            <Printer className="h-3.5 w-3.5" />
-                            Kasir
-                          </button>
-                          {hasKitchen && (
-                            <button
-                              type="button"
-                              onClick={() => onOpenPrintModal(tx, 'kitchen')}
-                              className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#D8DCD6] bg-white px-2.5 text-[11px] font-medium text-[#141715] hover:bg-[#F2F4F1] cursor-pointer"
-                            >
-                              <Printer className="h-3.5 w-3.5" />
-                              Dapur
-                            </button>
-                          )}
-                          {hasBar && (
-                            <button
-                              type="button"
-                              onClick={() => onOpenPrintModal(tx, 'bar')}
-                              className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#D8DCD6] bg-white px-2.5 text-[11px] font-medium text-[#141715] hover:bg-[#F2F4F1] cursor-pointer"
-                            >
-                              <Printer className="h-3.5 w-3.5" />
-                              Bar
-                            </button>
-                          )}
-                          {tx.status === 'completed' && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setVoidTarget(tx);
-                                setVoidReason('');
-                              }}
-                              className="ml-auto inline-flex h-9 items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 text-[11px] font-semibold text-[#991B1B] hover:bg-[#FEE2E2] cursor-pointer"
-                            >
-                              <RotateCcw className="h-3.5 w-3.5" />
-                              Void
-                            </button>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
+                            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onOpenPrintModal(tx, 'customer')}
+                                className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#D8DCD6] bg-white px-2.5 text-[11px] font-medium text-[#141715] hover:bg-[#F2F4F1] cursor-pointer"
+                              >
+                                <Printer className="h-3.5 w-3.5" />
+                                Kasir
+                              </button>
+                              {hasKitchen && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenPrintModal(tx, 'kitchen')}
+                                  className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#D8DCD6] bg-white px-2.5 text-[11px] font-medium text-[#141715] hover:bg-[#F2F4F1] cursor-pointer"
+                                >
+                                  <Printer className="h-3.5 w-3.5" />
+                                  Dapur
+                                </button>
+                              )}
+                              {hasBar && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenPrintModal(tx, 'bar')}
+                                  className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#D8DCD6] bg-white px-2.5 text-[11px] font-medium text-[#141715] hover:bg-[#F2F4F1] cursor-pointer"
+                                >
+                                  <Printer className="h-3.5 w-3.5" />
+                                  Bar
+                                </button>
+                              )}
+                              {tx.status === 'completed' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setVoidTarget(tx);
+                                    setVoidReason('');
+                                  }}
+                                  className="ml-auto inline-flex h-9 items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 text-[11px] font-semibold text-[#991B1B] hover:bg-[#FEE2E2] cursor-pointer"
+                                >
+                                  <RotateCcw className="h-3.5 w-3.5" />
+                                  Void
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   );
                 })()}
               </div>
