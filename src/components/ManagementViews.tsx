@@ -930,6 +930,8 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    const opts = getPurchaseUnitOptions(item.unit);
+                                    const defOpt = opts[0];
                                     setRestockTarget({
                                       type: 'finished',
                                       id: item.id,
@@ -940,8 +942,8 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                                       oldUnitCost: item.last_unit_cost || item.avg_cost_per_unit,
                                     });
                                     setRestockQty('');
-                                    setRestockUnit(item.unit);
-                                    setRestockConv('1');
+                                    setRestockUnit(defOpt?.unit || item.unit);
+                                    setRestockConv(String(defOpt?.factor || 1));
                                     setRestockUnitPrice('');
                                     setRestockCostMethod(state.settings.costMethod);
                                     setRestockNote('');
@@ -1142,6 +1144,8 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                             <button
                               type="button"
                               onClick={() => {
+                                const opts = getPurchaseUnitOptions(ing.unit);
+                                const defOpt = opts[0];
                                 setRestockTarget({
                                   type: 'ingredient',
                                   id: ing.id,
@@ -1152,8 +1156,6 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                                   oldUnitCost: ing.last_unit_cost || ing.avg_cost_per_unit,
                                 });
                                 setRestockQty('');
-                                const opts = getPurchaseUnitOptions(ing.unit);
-                                const defOpt = opts[1] || opts[0];
                                 setRestockUnit(defOpt?.unit || ing.unit);
                                 setRestockConv(String(defOpt?.factor || 1));
                                 setRestockUnitPrice('');
@@ -2259,12 +2261,12 @@ export const ManagementViews: React.FC<ManagementViewsProps> = ({ route, state, 
                       const opt = getPurchaseUnitOptions(restockTarget.unit).find(
                         (o) => o.unit === u
                       );
-                      if (opt) setRestockConv(String(opt.factor));
+                      setRestockConv(String(opt?.factor || 1));
                     }}
-                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] bg-white"
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] bg-white text-[#141715]"
                   >
                     {getPurchaseUnitOptions(restockTarget.unit).map((o) => (
-                      <option key={o.unit} value={o.unit}>
+                      <option key={o.unit} value={o.unit} className="bg-white text-[#141715]">
                         {o.label}
                       </option>
                     ))}
