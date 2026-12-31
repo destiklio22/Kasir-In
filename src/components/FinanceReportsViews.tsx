@@ -1,14 +1,51 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Download, Search, Wallet } from 'lucide-react';
-import type {
-  AppState,
-  GlobalCashflowSummary,
-  LedgerDirection,
-  LedgerSourceType,
-  UnifiedLedgerRow,
-} from '../lib/types';
+import type { AppState, PaymentMethod, SalesChannel } from '../lib/types';
 import { exportRowsToCsv, formatDateTime, formatRupiah } from '../lib/format';
 import { isDateInRange } from '../lib/image';
+
+export type LedgerSourceType =
+  | 'pos_sale'
+  | 'finance_entry'
+  | 'cash_movement'
+  | 'supplier_purchase'
+  | 'consignment';
+
+export type LedgerDirection = 'in' | 'out' | 'neutral';
+
+export interface UnifiedLedgerRow {
+  id: string;
+  source: LedgerSourceType;
+  sourceLabel: string;
+  refNo: string;
+  title: string;
+  subtitle?: string;
+  direction: LedgerDirection;
+  amount: number;
+  channel: SalesChannel | 'internal';
+  paymentMethod?: PaymentMethod | string;
+  actor: string;
+  shiftId?: string;
+  status: string;
+  createdAt: string;
+  rawId: string;
+  isLinkedDrawer?: boolean;
+}
+
+export interface GlobalCashflowSummary {
+  totalIn: number;
+  totalOut: number;
+  netFlow: number;
+  posCompletedTotal: number;
+  posVoidedTotal: number;
+  financeIncomeTotal: number;
+  financeExpenseTotal: number;
+  operationalExpenseTotal: number;
+  supplierPurchaseTotal: number;
+  consignmentPaidTotal: number;
+  cashMovementInTotal: number;
+  cashMovementOutTotal: number;
+}
 
 interface FinanceReportsViewsProps {
   mode: 'finance' | 'reports';
@@ -16,6 +53,32 @@ interface FinanceReportsViewsProps {
   dateFrom?: string;
   dateTo?: string;
   sortOrder?: 'desc' | 'asc';
+}
+
+function classifyFinanceEntry(category: string): {
+  source: LedgerSourceType;
+  sourceLabel: string;
+  bucket: 'operational' | 'supplier' | 'consignment';
+} {
+  if (category === 'Pembelian Supplier') {
+    return {
+      source: 'supplier_purchase',
+      sourceLabel: 'Belanja Supplier',
+      bucket: 'supplier',
+    };
+  }
+  if (category === 'Setor Konsinyasi') {
+    return {
+      source: 'consignment',
+      sourceLabel: 'Konsinyasi',
+      bucket: 'consignment',
+    };
+  }
+  return {
+    source: 'finance_entry',
+    sourceLabel: 'Jurnal Keuangan',
+    bucket: 'operational',
+  };
 }
 
 export function buildUnifiedLedger(
@@ -38,10 +101,22 @@ export function buildUnifiedLedger(
   let posVoidedTotal = 0;
   let financeIncomeTotal = 0;
   let financeExpenseTotal = 0;
+  let operationalExpenseTotal = 0;
   let supplierPurchaseTotal = 0;
   let consignmentPaidTotal = 0;
   let cashMovementInTotal = 0;
   let cashMovementOutTotal = 0;
+
+  // Map relasi financeEntry <-> cashMovement agar tidak dobel hitung
+  const linkedCashMovementIds = new Set<string>();
+  const financeByLinkedCashId = new Map<string, (typeof state.financeEntries)[number]>();
+
+  for (const fe of state.financeEntries) {
+    if (fe.linkedCashMovementId) {
+      linkedCashMovementIds.add(fe.linkedCashMovementId);
+      financeByLinkedCashId.set(fe.linkedCashMovementId, fe);
+    }
+  }
 
   for (const tx of state.transactions) {
     if (!matchDate(tx.createdAt)) continue;
@@ -70,15 +145,30 @@ export function buildUnifiedLedger(
   for (const fe of state.financeEntries) {
     if (!matchDate(fe.createdAt)) continue;
     const isIn = fe.type === 'income';
-    if (isIn) financeIncomeTotal += fe.amount;
-    else financeExpenseTotal += fe.amount;
+    const cls = classifyFinanceEntry(fe.category);
+
+    if (isIn) {
+      financeIncomeTotal += fe.amount;
+    } else {
+      financeExpenseTotal += fe.amount;
+      if (cls.bucket === 'operational') {
+        operationalExpenseTotal += fe.amount;
+      }
+    }
+
+    const drawerNote = fe.includeInCashDrawer
+      ? fe.linkedCashMovementId
+        ? 'Masuk/potong laci kas (terhubung)'
+        : 'Masuk/potong laci kas'
+      : 'Non-kas';
+
     rows.push({
       id: `fin:${fe.id}`,
-      source: 'finance_entry',
-      sourceLabel: 'Jurnal Keuangan',
+      source: cls.source,
+      sourceLabel: cls.sourceLabel,
       refNo: fe.id.slice(0, 8).toUpperCase(),
       title: fe.category,
-      subtitle: fe.note || (fe.includeInCashDrawer ? 'Masuk laci kas' : 'Non-kas'),
+      subtitle: fe.note ? `${fe.note} · ${drawerNote}` : drawerNote,
       direction: isIn ? 'in' : 'out',
       amount: fe.amount,
       channel: 'internal',
@@ -86,50 +176,68 @@ export function buildUnifiedLedger(
       status: 'completed',
       createdAt: fe.createdAt,
       rawId: fe.id,
+      isLinkedDrawer: Boolean(fe.linkedCashMovementId),
     });
   }
 
   for (const cm of state.cashMovements) {
     if (!matchDate(cm.createdAt)) continue;
     const isIn = cm.type === 'in';
-    if (isIn) cashMovementInTotal += cm.amount;
-    else cashMovementOutTotal += cm.amount;
+    const linkedFe = financeByLinkedCashId.get(cm.id);
+    const isLinkedToFinance = Boolean(linkedFe);
+
+    // Hanya hitung ke cashMovementTotal jika bukan tautan langsung dari financeEntries
+    if (!isLinkedToFinance) {
+      if (isIn) cashMovementInTotal += cm.amount;
+      else cashMovementOutTotal += cm.amount;
+    }
+
     rows.push({
       id: `cm:${cm.id}`,
       source: 'cash_movement',
-      sourceLabel: 'Kas Shift',
+      sourceLabel: isLinkedToFinance ? 'Kas Shift (Tautan)' : 'Kas Shift',
       refNo: cm.id.slice(0, 8).toUpperCase(),
       title: cm.category || (isIn ? 'Kas Masuk' : 'Kas Keluar'),
-      subtitle: cm.note,
+      subtitle: isLinkedToFinance
+        ? `${cm.note || linkedFe?.category || 'Tautan Jurnal'} · Sudah dihitung di Jurnal`
+        : cm.note,
       direction: isIn ? 'in' : 'out',
       amount: cm.amount,
       channel: 'internal',
       actor: cm.actor || 'Kasir',
       shiftId: cm.shiftId,
-      status: 'completed',
+      status: isLinkedToFinance ? 'linked' : 'completed',
       createdAt: cm.createdAt,
       rawId: cm.id,
+      isLinkedDrawer: isLinkedToFinance,
     });
   }
 
-  for (const sp of state.supplierPurchases) {
-    if (!matchDate(sp.createdAt)) continue;
-    supplierPurchaseTotal += sp.totalCost;
-    rows.push({
-      id: `sup:${sp.id}`,
-      source: 'supplier_purchase',
-      sourceLabel: 'Belanja Supplier',
-      refNo: sp.id.slice(0, 8).toUpperCase(),
-      title: `${sp.targetName} (${sp.qty} ${sp.unit})`,
-      subtitle: sp.supplierName || sp.note,
-      direction: 'out',
-      amount: sp.totalCost,
-      channel: 'internal',
-      actor: sp.staffName || sp.actor || 'Owner',
-      status: 'completed',
-      createdAt: sp.createdAt,
-      rawId: sp.id,
-    });
+  // Hitung total Pembelian Supplier dari supplierPurchases (fallback ke financeEntries jika kosong)
+  const purchaseDatesInRange = state.supplierPurchases.filter((p) => matchDate(p.createdAt));
+  if (purchaseDatesInRange.length > 0) {
+    for (const sp of purchaseDatesInRange) {
+      supplierPurchaseTotal += sp.totalCost;
+      rows.push({
+        id: `sup:${sp.id}`,
+        source: 'supplier_purchase',
+        sourceLabel: 'Belanja Supplier',
+        refNo: sp.id.slice(0, 8).toUpperCase(),
+        title: `${sp.targetName} (${sp.qty} ${sp.unit})`,
+        subtitle: sp.supplierName || sp.note,
+        direction: 'out',
+        amount: sp.totalCost,
+        channel: 'internal',
+        actor: sp.staffName || sp.actor || 'Owner',
+        status: 'completed',
+        createdAt: sp.createdAt,
+        rawId: sp.id,
+      });
+    }
+  } else {
+    supplierPurchaseTotal = state.financeEntries
+      .filter((fe) => matchDate(fe.createdAt) && fe.type === 'expense' && fe.category === 'Pembelian Supplier')
+      .reduce((s, fe) => s + fe.amount, 0);
   }
 
   for (const c of state.consignments) {
@@ -162,12 +270,23 @@ export function buildUnifiedLedger(
     return sortOrder === 'asc' ? ta - tb : tb - ta;
   });
 
+  // Hindari double-count Pembelian Supplier bila sudah masuk di supplierPurchases
+  const supplierFromFinanceInRange = state.financeEntries
+    .filter((fe) => matchDate(fe.createdAt) && fe.type === 'expense' && fe.category === 'Pembelian Supplier')
+    .reduce((s, fe) => s + fe.amount, 0);
+  const adjustedFinanceExpense = Math.max(
+    0,
+    financeExpenseTotal - (purchaseDatesInRange.length > 0 ? supplierFromFinanceInRange : 0)
+  );
+
   const totalIn = posCompletedTotal + financeIncomeTotal + cashMovementInTotal;
   const totalOut =
-    financeExpenseTotal +
+    adjustedFinanceExpense +
     cashMovementOutTotal +
     supplierPurchaseTotal +
     consignmentPaidTotal;
+
+  void linkedCashMovementIds;
 
   return {
     rows,
@@ -178,7 +297,8 @@ export function buildUnifiedLedger(
       posCompletedTotal,
       posVoidedTotal,
       financeIncomeTotal,
-      financeExpenseTotal,
+      financeExpenseTotal: adjustedFinanceExpense,
+      operationalExpenseTotal,
       supplierPurchaseTotal,
       consignmentPaidTotal,
       cashMovementInTotal,
@@ -197,6 +317,7 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
   const [query, setQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<'all' | LedgerSourceType>('all');
   const [dirFilter, setDirFilter] = useState<'all' | LedgerDirection>('all');
+  const [hideLinkedDrawer, setHideLinkedDrawer] = useState(true);
 
   const { rows, summary } = useMemo(
     () => buildUnifiedLedger(state, { dateFrom, dateTo, sortOrder }),
@@ -206,6 +327,7 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rows.filter((r) => {
+      if (hideLinkedDrawer && r.source === 'cash_movement' && r.isLinkedDrawer) return false;
       if (sourceFilter !== 'all' && r.source !== sourceFilter) return false;
       if (dirFilter !== 'all' && r.direction !== dirFilter) return false;
       if (!q) return true;
@@ -217,7 +339,7 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
         (r.subtitle || '').toLowerCase().includes(q)
       );
     });
-  }, [rows, query, sourceFilter, dirFilter]);
+  }, [rows, query, sourceFilter, dirFilter, hideLinkedDrawer]);
 
   const handleExport = () => {
     exportRowsToCsv(
@@ -244,7 +366,7 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
             {mode === 'finance' ? 'Arus Keuangan Global' : 'Laporan & Riwayat Transaksi'}
           </h1>
           <p className="text-[13px] text-[#565E59]">
-            Rekap total pemasukan, pengeluaran, dan gabungan seluruh riwayat transaksi.
+            Rekap pemasukan, pengeluaran non-modal, belanja stok, dan arus kas tanpa hitung ganda.
           </p>
         </div>
         <button
@@ -268,10 +390,11 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
           </div>
           <div className="text-[11px] text-[#565E59] mt-1 tabular-nums">
             POS: {formatRupiah(summary.posCompletedTotal)} · Jurnal:{' '}
-            {formatRupiah(summary.financeIncomeTotal)} · Kas:{' '}
+            {formatRupiah(summary.financeIncomeTotal)} · Kas Mandiri:{' '}
             {formatRupiah(summary.cashMovementInTotal)}
           </div>
         </div>
+
         <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
           <div className="flex items-center justify-between text-[12px] text-[#565E59]">
             <span>Total Pengeluaran Global</span>
@@ -281,12 +404,13 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
             {formatRupiah(summary.totalOut)}
           </div>
           <div className="text-[11px] text-[#565E59] mt-1 tabular-nums">
-            Jurnal: {formatRupiah(summary.financeExpenseTotal)} · Supplier:{' '}
+            Non-Modal: {formatRupiah(summary.operationalExpenseTotal)} · Supplier:{' '}
             {formatRupiah(summary.supplierPurchaseTotal)} · Konsinyasi:{' '}
-            {formatRupiah(summary.consignmentPaidTotal)} · Kas:{' '}
+            {formatRupiah(summary.consignmentPaidTotal)} · Kas Mandiri:{' '}
             {formatRupiah(summary.cashMovementOutTotal)}
           </div>
         </div>
+
         <div className="bg-white rounded-2xl border border-[#E4E6E2] p-4">
           <div className="flex items-center justify-between text-[12px] text-[#565E59]">
             <span>Arus Bersih Global</span>
@@ -323,10 +447,10 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
         >
           <option value="all">Semua Sumber</option>
           <option value="pos_sale">Penjualan POS</option>
-          <option value="finance_entry">Jurnal Keuangan</option>
-          <option value="cash_movement">Kas Shift</option>
+          <option value="finance_entry">Jurnal Non-Modal</option>
           <option value="supplier_purchase">Belanja Supplier</option>
           <option value="consignment">Konsinyasi</option>
+          <option value="cash_movement">Kas Shift</option>
         </select>
         <select
           value={dirFilter}
@@ -338,6 +462,15 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
           <option value="out">Keluar (-)</option>
           <option value="neutral">Netral / Void</option>
         </select>
+        <label className="h-10 px-3 rounded-xl bg-white border border-[#E4E6E2] text-[12px] font-medium flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={hideLinkedDrawer}
+            onChange={(e) => setHideLinkedDrawer(e.target.checked)}
+            className="w-4 h-4 accent-[#1B4332]"
+          />
+          <span>Sembunyikan tautan kas ganda</span>
+        </label>
       </div>
 
       <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
@@ -360,7 +493,15 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
                     {formatDateTime(r.createdAt)}
                   </td>
                   <td className="py-2.5 px-3 whitespace-nowrap">
-                    <span className="px-2 py-0.5 rounded-md bg-[#EEF0EC] text-[#141715] text-[11px] font-semibold">
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                        r.source === 'supplier_purchase'
+                          ? 'bg-[#FEF3C7] text-[#92400E]'
+                          : r.source === 'finance_entry'
+                            ? 'bg-[#EBF3EE] text-[#1B4332]'
+                            : 'bg-[#EEF0EC] text-[#141715]'
+                      }`}
+                    >
                       {r.sourceLabel}
                     </span>
                   </td>
@@ -379,7 +520,9 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
                           ? 'bg-[#FEE2E2] text-[#991B1B]'
                           : r.status === 'unpaid'
                             ? 'bg-[#FEF3C7] text-[#92400E]'
-                            : 'bg-[#DCFCE7] text-[#166534]'
+                            : r.status === 'linked'
+                              ? 'bg-[#EEF0EC] text-[#565E59]'
+                              : 'bg-[#DCFCE7] text-[#166534]'
                       }`}
                     >
                       {r.status}
