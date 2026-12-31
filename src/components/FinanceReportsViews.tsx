@@ -342,6 +342,24 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
     });
   }, [rows, query, sourceFilter, dirFilter, hideLinkedDrawer]);
 
+  const isFiltered =
+    sourceFilter !== 'all' || dirFilter !== 'all' || query.trim().length > 0;
+
+  const filteredSummary = useMemo(() => {
+    let inSum = 0;
+    let outSum = 0;
+    for (const r of filteredRows) {
+      if (r.direction === 'in') inSum += r.amount;
+      if (r.direction === 'out') outSum += r.amount;
+    }
+    return {
+      count: filteredRows.length,
+      inSum,
+      outSum,
+      netSum: inSum - outSum,
+    };
+  }, [filteredRows]);
+
   const handleExport = () => {
     exportRowsToCsv(
       `riwayat_transaksi_global_${mode}.csv`,
@@ -473,6 +491,35 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
           <span>Sembunyikan tautan kas ganda</span>
         </label>
       </div>
+
+      {isFiltered && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-[#F6F7F5] border border-[#E4E6E2] text-[12px] tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#141715]">
+            <span className="font-bold text-accent">Ringkasan Filter</span>
+            <span>{filteredSummary.count} baris</span>
+            <span className="text-[#166534] font-semibold">
+              Masuk: +{formatRupiah(filteredSummary.inSum)}
+            </span>
+            <span className="text-[#991B1B] font-semibold">
+              Keluar: -{formatRupiah(filteredSummary.outSum)}
+            </span>
+            <span className="text-[#565E59]">
+              Selisih: {formatRupiah(filteredSummary.netSum)}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setSourceFilter('all');
+              setDirFilter('all');
+            }}
+            className="text-[11px] font-bold text-accent hover:underline cursor-pointer"
+          >
+            Reset Filter
+          </button>
+        </div>
+      )}
 
       <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
         <div className="overflow-x-auto">
