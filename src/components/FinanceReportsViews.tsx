@@ -53,6 +53,7 @@ interface FinanceReportsViewsProps {
   dateFrom?: string;
   dateTo?: string;
   sortOrder?: 'desc' | 'asc';
+  showHeaderExport?: boolean;
 }
 
 function classifyFinanceEntry(category: string): {
@@ -155,7 +156,6 @@ export function buildUnifiedLedger(
       }
     }
 
-    // Hindari baris duplikat "Pembelian Supplier" di jurnal bila data supplierPurchases sudah ada.
     const skipDuplicateSupplierRow =
       hasSupplierPurchaseRows && !isIn && fe.category === 'Pembelian Supplier';
 
@@ -322,6 +322,7 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
   dateFrom,
   dateTo,
   sortOrder = 'desc',
+  showHeaderExport = true,
 }) => {
   const [query, setQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<'all' | LedgerSourceType>('all');
@@ -396,14 +397,16 @@ export const FinanceReportsViews: React.FC<FinanceReportsViewsProps> = ({
             Rekap pemasukan, pengeluaran non-modal, belanja stok, dan arus kas tanpa hitung ganda.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleExport}
-          className="min-h-[38px] px-3.5 rounded-xl border border-accent bg-white text-accent text-[12px] font-bold flex items-center gap-1.5 hover:bg-[#F6F7F5] cursor-pointer"
-        >
-          <Download className="w-4 h-4" />
-          <span>Ekspor CSV</span>
-        </button>
+        {showHeaderExport && (
+          <button
+            type="button"
+            onClick={handleExport}
+            className="min-h-[38px] px-3.5 rounded-xl border border-accent bg-white text-accent text-[12px] font-bold flex items-center gap-1.5 hover:bg-[#F6F7F5] cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            <span>Ekspor CSV</span>
+          </button>
+        )}
       </div>
 
       <div className="grid sm:grid-cols-3 gap-3">
