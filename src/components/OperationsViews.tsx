@@ -151,6 +151,7 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
   mode,
   pendingSyncCount,
   onAddPurchase,
+  onAddFinanceEntry,
   onOpenShift,
   onRequestCloseShift,
   onMarkShiftReviewed,
@@ -170,9 +171,9 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
     window.setTimeout(() => setToast(''), 2600);
   };
 
+  // Pembelian supplier
   const [purFrom, setPurFrom] = useState(daysAgoIsoDate(30));
   const [purTo, setPurTo] = useState(todayIsoDate());
-
   const [supplierName, setSupplierName] = useState('');
   const [purType, setPurType] = useState<'ingredient' | 'finished'>('ingredient');
   const [purTargetId, setPurTargetId] = useState(state.ingredients[0]?.id || '');
@@ -187,12 +188,23 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
   const [purRecordFinance, setPurRecordFinance] = useState(true);
   const [purCashDrawer, setPurCashDrawer] = useState(false);
 
+  // Keuangan non-modal (Jurnal)
+  const [finType, setFinType] = useState<'income' | 'expense'>('expense');
+  const [finCategory, setFinCategory] = useState('Listrik & Token');
+  const [finAmount, setFinAmount] = useState('');
+  const [finNote, setFinNote] = useState('');
+  const [finStaff, setFinStaff] = useState(state.settings.cashierName || '');
+  const [finReceipt, setFinReceipt] = useState<string | undefined>(undefined);
+  const [finCashDrawer, setFinCashDrawer] = useState(false);
+
+  // Shift
   const [openCashier, setOpenCashier] = useState(state.settings.cashierName || 'Kasir');
   const [openCashInput, setOpenCashInput] = useState('');
   const [closeCashInput, setCloseCashInput] = useState('');
   const [closeDiffReason, setCloseDiffReason] = useState('');
   const [closeNote, setCloseNote] = useState('');
 
+  // Settings
   const [outletName, setOutletName] = useState(state.settings.outletName);
   const [outletAddress, setOutletAddress] = useState(state.settings.outletAddress);
   const [outletPhone, setOutletPhone] = useState(state.settings.outletPhone);
@@ -250,7 +262,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
   const [resetConfirmText, setResetConfirmText] = useState('');
   const [resetIngredientStock, setResetIngredientStock] = useState(false);
   const [stockResetTarget, setStockResetTarget] = useState<'zero' | 'initial'>('zero');
-
   const [reimbShiftId, setReimbShiftId] = useState<string | null>(null);
   const [reimbAmountInput, setReimbAmountInput] = useState('');
   const [reimbMethod, setReimbMethod] = useState<ReimbursementMethod>('tunai');
@@ -358,7 +369,8 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
           <div>
             <h1 className="text-[20px] font-bold text-[#141715]">Pembelian Supplier</h1>
             <p className="text-[13px] text-[#565E59]">
-              Bandingkan harga lama dan harga baru; HPP otomatis menyesuaikan ({state.settings.costMethod === 'latest' ? 'Harga Baru' : 'Moving Average'}).
+              Bandingkan harga lama dan harga baru; HPP otomatis menyesuaikan (
+              {state.settings.costMethod === 'latest' ? 'Harga Baru' : 'Moving Average'}).
             </p>
           </div>
           <form
@@ -709,7 +721,6 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
               Simpan Pembelian Supplier
             </button>
           </form>
-
           <div className="bg-white rounded-2xl border border-[#E4E6E2] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#E4E6E2] flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-[14px]">
@@ -802,9 +813,200 @@ export const OperationsViews: React.FC<OperationsViewsProps> = ({
         </>
       )}
 
-      {/* ================ KEUANGAN (LEDGER GLOBAL) ================ */}
+      {/* ================ KEUANGAN (INPUT NON-MODAL + LEDGER GLOBAL) ================ */}
       {route === 'finance' && (
-        <FinanceReportsViews mode="finance" state={state} />
+        <div className="space-y-5">
+          <div>
+            <h1 className="text-[20px] font-bold text-[#141715]">Keuangan & Cash Drawer</h1>
+            <p className="text-[13px] text-[#565E59]">
+              Catat pengeluaran/pemasukan di luar modal (token listrik, air PDAM, internet, gaji) tanpa mencampur HPP stok.
+            </p>
+          </div>
+
+          {onAddFinanceEntry ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const amount = parseCurrencyInput(finAmount);
+                const category = finCategory.trim();
+                if (amount <= 0 || !category) return;
+
+                onAddFinanceEntry({
+                  type: finType,
+                  amount,
+                  category,
+                  note: finNote.trim(),
+                  receiptImage: finReceipt,
+                  staffName: finStaff.trim() || state.settings.cashierName,
+                  includeInCashDrawer: Boolean(activeShift) && finCashDrawer,
+                });
+
+                setFinAmount('');
+                setFinNote('');
+                setFinReceipt(undefined);
+                setFinCashDrawer(false);
+                flash(
+                  finType === 'expense'
+                    ? 'Pengeluaran operasional tercatat ke Jurnal Keuangan.'
+                    : 'Pemasukan lain tercatat ke Jurnal Keuangan.'
+                );
+              }}
+              className="bg-white rounded-2xl border border-[#E4E6E2] p-5 space-y-4 text-[13px]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-[15px]">Catat Pengeluaran / Pemasukan Non-Modal</div>
+                <div className="flex rounded-xl border border-[#E4E6E2] p-0.5 bg-[#F6F7F5]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFinType('expense');
+                      if (!finCategory.trim()) setFinCategory('Listrik & Token');
+                    }}
+                    className={`px-3 py-1.5 text-[12px] font-semibold rounded-lg cursor-pointer ${
+                      finType === 'expense' ? 'bg-[#991B1B] text-white' : 'text-[#565E59]'
+                    }`}
+                  >
+                    Pengeluaran
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFinType('income')}
+                    className={`px-3 py-1.5 text-[12px] font-semibold rounded-lg cursor-pointer ${
+                      finType === 'income' ? 'bg-[#166534] text-white' : 'text-[#565E59]'
+                    }`}
+                  >
+                    Pemasukan Lain
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block font-semibold mb-1">Kategori</label>
+                  <input
+                    required
+                    list="finance-category-list"
+                    value={finCategory}
+                    onChange={(e) => setFinCategory(e.target.value)}
+                    placeholder="Token Listrik / Air PDAM"
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+                  />
+                  <datalist id="finance-category-list">
+                    <option value="Listrik & Token" />
+                    <option value="Air PDAM" />
+                    <option value="Internet / WiFi" />
+                    <option value="Kebersihan & Galon" />
+                    <option value="Gaji / Operasional" />
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="block font-semibold mb-1">Nominal (Rp)</label>
+                  <input
+                    required
+                    type="text"
+                    inputMode="numeric"
+                    value={finAmount}
+                    onChange={(e) => setFinAmount(formatThousandsInput(e.target.value))}
+                    placeholder="0"
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1] font-semibold tabular-nums"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold mb-1">Petugas</label>
+                  <input
+                    list="staff-list-fin"
+                    value={finStaff}
+                    onChange={(e) => setFinStaff(e.target.value)}
+                    placeholder="Pilih / ketik nama"
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+                  />
+                  <datalist id="staff-list-fin">
+                    {activeStaffNames.map((n) => (
+                      <option key={n} value={n} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="block font-semibold mb-1">Catatan / No. ID</label>
+                  <input
+                    value={finNote}
+                    onChange={(e) => setFinNote(e.target.value)}
+                    placeholder="mis. token 100rb / tagihan Des"
+                    className="w-full h-10 px-3 rounded-xl border border-[#D4D8D1]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-4 text-[12px]">
+                  <label className="inline-flex items-center gap-2 px-3 h-9 rounded-xl border border-dashed border-[#CBD0C8] bg-[#F6F7F5] cursor-pointer font-semibold">
+                    <Camera className="w-4 h-4 text-accent" />
+                    <span>{finReceipt ? 'Foto Nota Terlampir (Ganti)' : 'Upload Foto Nota'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleFileUpload(e, setFinReceipt)}
+                    />
+                  </label>
+                  {activeShift ? (
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={finCashDrawer}
+                        onChange={(e) => setFinCashDrawer(e.target.checked)}
+                        className="w-4 h-4 accent-[#1B4332]"
+                      />
+                      <span>
+                        {finType === 'expense'
+                          ? 'Ambil dari Cash Drawer shift aktif'
+                          : 'Masuk ke Cash Drawer shift aktif'}
+                      </span>
+                    </label>
+                  ) : (
+                    <span className="text-[#7A827D]">
+                      Tidak ada shift aktif (dicatat sebagai Jurnal non-kas).
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="submit"
+                  className="min-h-[40px] px-5 rounded-xl bg-accent text-white font-bold cursor-pointer"
+                >
+                  Simpan Catatan Keuangan
+                </button>
+              </div>
+
+              {finReceipt && (
+                <div className="flex items-center gap-3">
+                  <img
+                    src={finReceipt}
+                    alt="Preview nota"
+                    onClick={() => setPreviewImage(finReceipt)}
+                    className="h-14 w-14 rounded-lg object-cover border cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setFinReceipt(undefined)}
+                    className="text-[12px] font-semibold text-[#991B1B] flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Hapus foto
+                  </button>
+                </div>
+              )}
+            </form>
+          ) : (
+            <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-[12px] text-[#92400E]">
+              Prop <code>onAddFinanceEntry</code> belum diteruskan dari <code>App.tsx</code>.
+            </div>
+          )}
+
+          <FinanceReportsViews mode="finance" state={state} />
+        </div>
       )}
 
       {/* ================ SHIFT ================ */}
