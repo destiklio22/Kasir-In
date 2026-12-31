@@ -182,17 +182,18 @@ async function writeEntryToFirestore(db: Firestore, entry: OfflineQueueEntry): P
       ? (stripUndefined(entry.payload) as Record<string, unknown>)
       : { value: entry.payload };
 
-  await setDoc(
-    docRef,
-    {
-      ...rawPayload,
-      id: docRef.id,
-      brandSlug,
-      role: entry.role,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true }
-  );
+  const docData: Record<string, unknown> = {
+    ...rawPayload,
+    id: docRef.id,
+    brandSlug,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (entry.collection !== 'staff') {
+    docData.role = entry.role;
+  }
+
+  await setDoc(docRef, docData, { merge: true });
 }
 
 export async function flushOfflineQueue(): Promise<SyncResult> {
