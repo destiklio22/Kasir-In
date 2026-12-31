@@ -1542,7 +1542,7 @@ export default function App() {
         ingredients: [...prev.ingredients, newIng],
         auditLogs: appendAudit(prev, 'create_item', 'Owner', `Tambah bahan baku "${p.name}".`),
       }));
-      syncMutation('ingredients', 'create', newIng.id, newIng);
+      syncMutation('ingredients', 'create', newIng.id, newIng, 'owner');
     },
 
     onAdjustIngredient: (payload: AdjustIngredientPayload) => {
@@ -1590,7 +1590,7 @@ export default function App() {
           `Koreksi stok "${payload.name}" (${payload.deltaQty >= 0 ? `+${payload.deltaQty}` : payload.deltaQty} ${payload.unit} → ${payload.nextStock} ${payload.unit}). Alasan: ${payload.reason}`
         ),
       }));
-      syncMutation('ingredients', 'update', updatedIngredient.id, updatedIngredient);
+      syncMutation('ingredients', 'update', updatedIngredient.id, updatedIngredient, 'owner');
     },
 
     onRestockIngredient: (
@@ -2142,6 +2142,12 @@ export default function App() {
         ),
       }));
       syncMutation('stock_opnames', 'create', `opn_${Date.now()}`, { entries, createdAt: nowIso }, 'owner');
+      nextIngredients.forEach((ig) => {
+        if (ig.updatedAt === nowIso) syncMutation('ingredients', 'update', ig.id, ig, 'owner');
+      });
+      nextItems.forEach((it) => {
+        if (it.updatedAt === nowIso) syncMutation('items', 'update', it.id, it, 'owner');
+      });
     },
   };
 
