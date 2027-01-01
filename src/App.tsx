@@ -360,12 +360,54 @@ export default function App() {
     return subscribeTenantCollections(
       brandSlug,
       (colName, rows) => {
-        if (!rows.length) return;
+        if (!rows.length && colName !== 'settings' && colName !== 'staff') return;
         const aliveRows = rows.filter((r) => {
           const id = String((r as { id?: unknown }).id || '');
           return !id || !deletedIdsRef.current.has(id);
         });
-        if (!aliveRows.length && colName !== 'settings') return;
+        if (!aliveRows.length && colName !== 'settings' && colName !== 'staff') return;
+
+        // Authoritative sync khusus staff dari Firestore (tidak merge stale local)
+        if (colName === 'staff') {
+          const remote = aliveRows as unknown as StaffMember[];
+          void getOfflineQueue().then((queue) => {
+            const pendingCreateIds = new Set(
+              queue
+                .filter(
+                  (q) =>
+                    !q.synced &&
+                    q.collection === 'staff' &&
+                    q.operation === 'create' &&
+                    q.tenantId === brandSlug
+                )
+                .map((q) => q.docId)
+            );
+            const pendingDeleteIds = new Set(
+              queue
+                .filter(
+                  (q) =>
+                    !q.synced &&
+                    q.collection === 'staff' &&
+                    q.operation === 'delete' &&
+                    q.tenantId === brandSlug
+                )
+                .map((q) => q.docId)
+            );
+
+            setState((prev) => {
+              const remoteFiltered = remote.filter((r) => !pendingDeleteIds.has(r.id));
+              const remoteIds = new Set(remoteFiltered.map((r) => r.id));
+              const localPending = prev.staff.filter(
+                (s) => pendingCreateIds.has(s.id) && !remoteIds.has(s.id)
+              );
+              const nextStaff = [...remoteFiltered, ...localPending].sort(
+                (a, b) => toMillis(a.createdAt) - toMillis(b.createdAt)
+              );
+              return { ...prev, staff: nextStaff };
+            });
+          });
+          return;
+        }
 
         setState((prev) => {
           if (colName === 'items') {
@@ -441,21 +483,6 @@ export default function App() {
               true
             ).sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
             return { ...prev, financeEntries: merged };
-          }
-          if (colName === 'staff') {
-            const remote = aliveRows as unknown as StaffMember[];
-            const merged = mergeById(
-              prev.staff,
-              remote,
-              (r) =>
-                toMillis(
-                  r.accessCodeUpdatedAt ||
-                    (r as { updatedAt?: unknown }).updatedAt ||
-                    r.createdAt
-                ),
-              false
-            );
-            return { ...prev, staff: merged };
           }
           if (colName === 'consignments') {
             const remote = aliveRows as unknown as ConsignmentRecord[];
